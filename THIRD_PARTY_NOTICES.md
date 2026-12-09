@@ -8,3 +8,11 @@
 
 - [MIT 라이선스 원문](Content/Tests/Realistic_Water/V3_GodotInspiredFlow/LICENSE_GodotRealisticWater.md)
 - [V3 실험 설명](Content/Tests/Realistic_Water/V3_GodotInspiredFlow/README.md)
+
+## Content/ 외부 에셋 팩 확인 목록
+
+프로젝트 루트에는 별도의 공개 `LICENSE` 파일이 포함되어 있지 않으며, `Content/` 아래에는 외부 마켓플레이스·Fab·서드파티 출처 에셋 및 폰트가 포함되어 있습니다. 외부 배포·공개 전 각 원저작자의 라이선스 조건(재배포·상업 이용·저작자 표기 여부)을 별도로 확인해야 합니다.
+
+- UI/프레임워크 및 컴포넌트: `Content/AdvStylizedFramework`, `Content/DodgeItComponent`, `Content/99_font`
+- 팹/메가스캔/배경/건축: `Content/Fab`, `Content/MSPresets`, `Content/SciFiWorld`, `Content/StylizedWeather`, `Content/Stylized_Forest`, `Content/Naganeupseong`, `Content/SeosipjagakComplex`, `Content/JoseonTongsinsaseon`, `Content/Joseon_Royal_Wear`
+- 캐릭터/애니메이션/VFX: `Content/RPG_Mercenary_Character`, `Content/Sword_Anims`, `Content/SwordTrailVFX`, `Content/Realistic_Starter_VFX_Pack_Vol2`, `Content/Resources_Assets/Shooter_VFXPack`, `Content/Resources_Assets/Splash_Effects`, `Content/Resources_Assets/SwimmingAnimationPack`

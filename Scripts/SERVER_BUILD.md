@@ -11,7 +11,7 @@ UE 5.8 전용 서버를 만들려면 빌드된 UE 5.8 소스 엔진이 필요하
 PowerShell에서 실행해도 된다.
 
 ```powershell
-cd 'C:\Unreal Projects\ArtisticSW2026'
+Set-Location '<저장소 루트 경로>'
 .\Scripts\BuildServer.bat
 ```
 
@@ -52,7 +52,8 @@ C:\UnrealBuilds\ArtisticSW2026Server-UE58\<날짜_시간_실행번호>\WindowsSe
 Ctrl+C 또는 창 닫기로 중단하면 마지막 복구 단계가 실행되지 않을 수 있다. 이때 Launcher 에디터 모듈만 복구하려면 다음 명령을 사용한다.
 
 ```powershell
-& 'C:\Program Files\Epic Games\UE_5.8\Engine\Binaries\DOTNET\UnrealBuildTool\UnrealBuildTool.exe' ArtisticSW2026Editor Win64 Development '-Project=C:\Unreal Projects\ArtisticSW2026\ArtisticSW2026.uproject' -WaitMutex -NoHotReloadFromIDE
+$project = (Resolve-Path -LiteralPath '.\ArtisticSW2026.uproject').Path
+& 'C:\Program Files\Epic Games\UE_5.8\Engine\Binaries\DOTNET\UnrealBuildTool\UnrealBuildTool.exe' ArtisticSW2026Editor Win64 Development "-Project=$project" -WaitMutex -NoHotReloadFromIDE
 ```
 
 ## 경로와 컴파일러 설정
@@ -66,7 +67,7 @@ UBT는 변경된 코드와 의존성을 증분 빌드한다. 이 스크립트의
 아래는 BuildServer.bat package와 같은 주요 빌드 단계를 직접 실행하는 명령이다. 빌드 전 에디터를 닫는다. PowerShell 창을 강제 종료하면 finally 복구가 실행되지 않을 수 있다. Ctrl+C로 중단하지 말고 정상 종료까지 기다린다.
 
 ```powershell
-$project = 'C:\Unreal Projects\ArtisticSW2026\ArtisticSW2026.uproject'
+$project = (Resolve-Path -LiteralPath '.\ArtisticSW2026.uproject').Path
 $sourceEngine = 'C:\UnrealSource\UE5.8.4'
 $launcherEngine = 'C:\Program Files\Epic Games\UE_5.8'
 $archive = 'C:\UnrealBuilds\ArtisticSW2026Server-UE58\' + (Get-Date -Format 'yyyyMMdd_HHmmss')
@@ -108,7 +109,7 @@ sw.Room.ServerBackend 0
 0은 에디터 서버를 선택한다. 에디터에서는 실행 중인 엔진과 프로젝트 경로를 기본으로 사용한다. 패키징된 클라이언트에서 이 모드를 쓰는 경우 SWLocalEditorServer 또는 SWRoomEditorExe/SWRoomProject에 경로를 지정한다.
 
 ```text
-sw.Room.ServerExe "C:/Unreal Projects/ArtisticSW2026/Packaged/Server/WindowsServer/ArtisticSW2026/Binaries/Win64/ArtisticSW2026Server.exe"
+sw.Room.ServerExe "<저장소 루트 경로>/Packaged/Server/WindowsServer/ArtisticSW2026/Binaries/Win64/ArtisticSW2026Server.exe"
 sw.Room.ServerBackend 1
 ```
 
@@ -125,11 +126,11 @@ CVar 변경은 다음 방 생성·이어하기에 적용한다. 공인 IP 확인
 ```powershell
 & 'C:\Program Files\Epic Games\UE_5.8\Engine\Build\BatchFiles\RunUAT.bat' `
   BuildCookRun `
-  '-project=C:\Unreal Projects\ArtisticSW2026\ArtisticSW2026.uproject' `
+  "-project=$((Resolve-Path -LiteralPath '.\ArtisticSW2026.uproject').Path)" `
   '-unrealexe=C:\Program Files\Epic Games\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe' `
   -noP4 -unattended -utf8output -platform=Win64 -clientconfig=Development `
   -build -cook -stage -pak -iostore -package -archive `
-  '-archivedirectory=C:\Unreal Projects\ArtisticSW2026\Packaged'
+  "-archivedirectory=$(Join-Path (Get-Location).Path 'Packaged')"
 ```
 
 패키징 후 새 클라이언트와 새 서버 조합으로 접속·방 생성·저장을 검사한다.
@@ -137,7 +138,7 @@ CVar 변경은 다음 방 생성·이어하기에 적용한다. 공인 IP 확인
 재패키징한 클라이언트를 패키징 서버 모드로 시작하는 예:
 
 ```powershell
-$client = 'C:\Unreal Projects\ArtisticSW2026\Packaged\Windows\ArtisticSW2026.exe'
+$client = Join-Path (Get-Location).Path 'Packaged\Windows\ArtisticSW2026.exe'
 $arguments = '-log -windowed -ResX=1000 -ResY=700 -ExecCmds="sw.Room.ServerBackend 1" -SWRoomServerExe="C:\UnrealBuilds\ArtisticSW2026Server-UE58\WindowsServer\ArtisticSW2026\Binaries\Win64\ArtisticSW2026Server.exe"'
 Start-Process -FilePath $client -ArgumentList $arguments -WorkingDirectory (Split-Path -Parent $client)
 ```

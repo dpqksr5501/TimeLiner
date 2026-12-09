@@ -6,6 +6,7 @@
 #include "Components/LightComponent.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
+#include "Kismet/GameplayStatics.h"
 #include "Engine/World.h"
 #include "GameFramework/GameStateBase.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -1210,8 +1211,20 @@ bool ASWNetworkWeatherActor::EnterSegment(const FSWWeatherPlaybackSegment& Segme
 {
 	if (!IsReady(Segment) || !RestoreSegmentValues(Segment)) return false;
 	ActiveWeatherState = Segment; AppliedEpoch = Segment.Epoch; AppliedSequence = Segment.Sequence; LastPresentedAlpha = 0.;
-	if (!bEventsReady) { if (!Invoke(TEXT("WeatherEventCall Setup"))) return false; bEventsReady = true; }
-	if (!Invoke(TEXT("WeatherEventCall"))) return false;
+	if (GetNetMode() != NM_DedicatedServer)
+	{
+		const APawn* LocalPawn = UGameplayStatics::GetPlayerPawn(this, 0);
+		if (IsValid(LocalPawn))
+		{
+			if (!bEventsReady) { if (!Invoke(TEXT("WeatherEventCall Setup"))) return false; bEventsReady = true; }
+			if (!Invoke(TEXT("WeatherEventCall"))) return false;
+			bPendingWeatherEvents = false;
+		}
+		else
+		{
+			bPendingWeatherEvents = true;
+		}
+	}
 	PlaybackBuffer.RemoveAll([this](const auto& S) { return S.Epoch != AppliedEpoch || S.Sequence < AppliedSequence; });
 	return true;
 }
@@ -1742,6 +1755,11 @@ void ASWNetworkWeatherActor::Tick(float DeltaSeconds)
 		}
 		if (AppliedEpoch && !bRecoveryTick && PlaybackStatus != ESWWeatherPlaybackStatus::WaitingEpochReset)
 		{
+			if (bPendingWeatherEvents && IsValid(UGameplayStatics::GetPlayerPawn(this, 0)))
+			{
+				if (!bEventsReady && Invoke(TEXT("WeatherEventCall Setup"))) bEventsReady = true;
+				if (bEventsReady && Invoke(TEXT("WeatherEventCall"))) bPendingWeatherEvents = false;
+			}
 			EvaluatePresentedWeather();
 			FSWWeatherVisualFrame Current;
 			if (CaptureVisualFrame(Current))

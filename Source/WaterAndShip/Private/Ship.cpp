@@ -544,10 +544,7 @@ void AShip::BeginPlay()
 {
 	Super::BeginPlay();
 
-	// PlayerShip and EnemyShip are PhysicsOnly WorldDynamic bodies that mutually
-	// block, so the physics root is the authoritative place to observe a ram.
-	// Enemy charge temporarily enables the same notification on its own root;
-	// keep it enabled on the player root while we gather threshold telemetry.
+	// Report rams from the main physics body. Enemy charge enables its own notifications.
 	if (HasAuthority() && !IsEnemyShipForEffects() && BuoyancyRoot)
 	{
 		BuoyancyRoot->SetNotifyRigidBodyCollision(true);
@@ -570,6 +567,21 @@ void AShip::BeginPlay()
 		DeckMesh->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
 		DeckMesh->SetCollisionResponseToChannel(ECC_Arrow, ECR_Block);
 	}
+
+	// Authored stairs and rails can otherwise push another ship through their
+	// WorldDynamic collision, even when the hulls are set to pass through.
+	TInlineComponentArray<UPrimitiveComponent*> ShipParts(this);
+	for (UPrimitiveComponent* Part : ShipParts)
+	{
+		if (Part != BuoyancyRoot && Part->IsAttachedTo(BuoyancyRoot)
+			&& Part->IsPhysicsCollisionEnabled() && Part->GetCollisionObjectType() == ECC_WorldDynamic
+			&& Part->GetCollisionResponseToChannel(ECC_Pawn) == ECR_Block
+			&& Part->GetCollisionResponseToChannel(ECC_WorldDynamic) == ECR_Block)
+		{
+			Part->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Ignore);
+		}
+	}
+
 	if (ShipDamageMesh)
 	{
 		// The visible ship mesh intentionally has no collision. Character arrows
@@ -1360,6 +1372,7 @@ void AShip::PossessedBy(AController* NewController)
 			*GetNameSafe(DriverUpgrade),
 			DriverUpgrade ? DriverUpgrade->GetActiveNodeIds().Num() : -1) */;
 
+		SetLocalHelmInputMapping(PlayerController, true);
 		if (PlayerController->IsLocalController() && RidingPlayer)
 		{
 			SetHelmFirstPersonCameraEnabled(true);
@@ -1369,9 +1382,11 @@ void AShip::PossessedBy(AController* NewController)
 
 void AShip::UnPossessed()
 {
+	APlayerController* ExitingPlayerController = Cast<APlayerController>(GetController());
+	SetLocalHelmInputMapping(ExitingPlayerController, false);
 	AISafetyControl = FShipAISafetyControl();
 	ResetToFollowCamera();
-	RememberFollowCameraState(Cast<APlayerController>(GetController()));
+	RememberFollowCameraState(ExitingPlayerController);
 
 	if (HasAuthority())
 	{
@@ -2912,14 +2927,7 @@ void AShip::OnRep_Controller()
 		{
 			ResetToFollowCamera();
 			RememberFollowCameraState(CachedPlayerController);
-			if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(CachedPlayerController->GetLocalPlayer()))
-			{
-				if (ShipInputMappingContext)
-				{
-					Subsystem->RemoveMappingContext(ShipInputMappingContext);
-					// UE_LOG(LogTemp, Log, TEXT("AShip: Removed ShipInputMappingContext in OnRep_Controller."));
-				}
-			}
+			SetLocalHelmInputMapping(CachedPlayerController, false);
 			CachedPlayerController = nullptr;
 		}
 	}
@@ -2933,20 +2941,34 @@ void AShip::OnRep_Controller()
 			{
 				SetHelmFirstPersonCameraEnabled(true);
 			}
-			if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(CachedPlayerController->GetLocalPlayer()))
-			{
-				if (ShipInputMappingContext)
-				{
-					// Player and item contexts can remain registered across possession.
-					// Ship input must win shared keys such as LMB, RMB, and number 5.
-					constexpr int32 MinimumShipInputPriority = 20;
-					Subsystem->AddMappingContext(
-						ShipInputMappingContext,
-						FMath::Max(ShipInputPriority, MinimumShipInputPriority));
-					// UE_LOG(LogTemp, Log, TEXT("AShip: Added ShipInputMappingContext in OnRep_Controller."));
-				}
-			}
+			SetLocalHelmInputMapping(CachedPlayerController, true);
 		}
+	}
+}
+
+void AShip::SetLocalHelmInputMapping(const APlayerController* PlayerController, bool bEnabled) const
+{
+	if (!PlayerController || !ShipInputMappingContext)
+	{
+		return;
+	}
+
+	UEnhancedInputLocalPlayerSubsystem* Subsystem =
+		ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PlayerController->GetLocalPlayer());
+	if (!Subsystem)
+	{
+		return;
+	}
+
+	if (bEnabled)
+	{
+		// The helm must take precedence over player and item mappings during possession.
+		constexpr int32 MinimumShipInputPriority = 20;
+		Subsystem->AddMappingContext(ShipInputMappingContext, FMath::Max(ShipInputPriority, MinimumShipInputPriority));
+	}
+	else
+	{
+		Subsystem->RemoveMappingContext(ShipInputMappingContext);
 	}
 }
 
@@ -3290,26 +3312,38 @@ void AShip::UpdateHelmInteractionAvailability()
 
 void AShip::BoardFromSea(AActor* Interactor)
 {
-	if (!HasAuthority() || !AllowsPlayerBoarding() || !IsValid(Interactor))
+	BoardFromSeaAt(Interactor, BoardingArrivalPoint);
+}
+
+void AShip::BoardFromSeaAt(AActor* Interactor, USceneComponent* Destination)
+{
+	if (!HasAuthority() || !AllowsPlayerBoarding() || !IsValid(Interactor) || Interactor->GetWorld() != GetWorld())
 	{
 		return;
 	}
 
-	if (ACharacter* Character = Cast<ACharacter>(Interactor))
+	FVector Location = Destination ? Destination->GetComponentLocation() : GetActorLocation() + FVector(0, 0, 200);
+	const float Yaw = Destination ? Destination->GetComponentRotation().Yaw : GetActorRotation().Yaw;
+	const FRotator Rotation(0, Yaw, 0);
+	if (!GetWorld()->FindTeleportSpot(Interactor, Location, Rotation))
 	{
-		if (UCharacterMovementComponent* MoveComp = Character->GetCharacterMovement())
-		{
-			MoveComp->SetMovementMode(MOVE_Walking);
-		}
+		UE_LOG(LogTemp, Warning, TEXT("No clear sea boarding destination on %s for %s."),
+			*GetName(), *GetNameSafe(Interactor));
+		return;
 	}
 
-	const FVector DestinationLocation = BoardingArrivalPoint
-		? BoardingArrivalPoint->GetComponentLocation()
-		: GetActorLocation() + FVector(0.0f, 0.0f, 200.0f);
-	const FRotator DestinationRotation = BoardingArrivalPoint
-		? BoardingArrivalPoint->GetComponentRotation()
-		: GetActorRotation();
-	Interactor->TeleportTo(DestinationLocation, DestinationRotation, false, true);
+	if (auto* Rider = Cast<IMountedDamageUserInterface>(Interactor); Rider && Rider->UsesMoverMounts())
+	{
+		Rider->QueueMountedMove(nullptr, nullptr, Destination, FTransform(Rotation, Location));
+	}
+	else if (Interactor->TeleportTo(Location, Rotation))
+	{
+		if (ACharacter* Character = Cast<ACharacter>(Interactor))
+		{
+			Character->GetCharacterMovement()->StopMovementImmediately();
+			Character->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+		}
+	}
 }
 
 void AShip::RefreshMountedCannons()
@@ -3352,52 +3386,12 @@ void AShip::RefreshMountedCannons()
 
 void AShip::HandlePortSeaBoarding(AActor* Interactor)
 {
-	if (!Interactor) return;
-
-	if (HasAuthority())
-	{
-		FVector DestinationLoc = PortSeaBoardingDestination ? PortSeaBoardingDestination->GetComponentLocation() : GetActorLocation() + FVector(0.f, 0.f, 200.f);
-		FRotator DestinationRot = PortSeaBoardingDestination ? PortSeaBoardingDestination->GetComponentRotation() : GetActorRotation();
-
-		if (ACharacter* Character = Cast<ACharacter>(Interactor))
-		{
-			if (UCharacterMovementComponent* MoveComp = Character->GetCharacterMovement())
-			{
-				MoveComp->SetMovementMode(MOVE_Walking);
-				UE_LOG(LogTemp, Log, TEXT("AShip::HandlePortSeaBoarding - Character movement mode set to MOVE_Walking."));
-			}
-		}
-
-		Interactor->TeleportTo(DestinationLoc, DestinationRot);
-
-		UE_LOG(LogTemp, Log, TEXT("AShip::HandlePortSeaBoarding - Teleported %s to port boarding destination: %s"), 
-			*Interactor->GetName(), *DestinationLoc.ToString());
-	}
+	BoardFromSeaAt(Interactor, PortSeaBoardingDestination ? PortSeaBoardingDestination : BoardingArrivalPoint);
 }
 
 void AShip::HandleStarboardSeaBoarding(AActor* Interactor)
 {
-	if (!Interactor) return;
-
-	if (HasAuthority())
-	{
-		FVector DestinationLoc = StarboardSeaBoardingDestination ? StarboardSeaBoardingDestination->GetComponentLocation() : GetActorLocation() + FVector(0.f, 0.f, 200.f);
-		FRotator DestinationRot = StarboardSeaBoardingDestination ? StarboardSeaBoardingDestination->GetComponentRotation() : GetActorRotation();
-
-		if (ACharacter* Character = Cast<ACharacter>(Interactor))
-		{
-			if (UCharacterMovementComponent* MoveComp = Character->GetCharacterMovement())
-			{
-				MoveComp->SetMovementMode(MOVE_Walking);
-				UE_LOG(LogTemp, Log, TEXT("AShip::HandleStarboardSeaBoarding - Character movement mode set to MOVE_Walking."));
-			}
-		}
-
-		Interactor->TeleportTo(DestinationLoc, DestinationRot);
-
-		UE_LOG(LogTemp, Log, TEXT("AShip::HandleStarboardSeaBoarding - Teleported %s to starboard boarding destination: %s"), 
-			*Interactor->GetName(), *DestinationLoc.ToString());
-	}
+	BoardFromSeaAt(Interactor, StarboardSeaBoardingDestination ? StarboardSeaBoardingDestination : BoardingArrivalPoint);
 }
 
 void AShip::HandleAnchorInteracted(AActor* Interactor)

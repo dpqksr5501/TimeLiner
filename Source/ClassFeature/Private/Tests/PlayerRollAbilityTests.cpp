@@ -5,6 +5,7 @@
 #include "Abilities/GameplayAbility.h"
 #include "BaseGameplayTags.h"
 #include "GAS/Ability/GA_PlayerRoll.h"
+#include "Movement/SWPlayerLocomotion.h"
 #include "Roll/RollTypes.h"
 #include "UObject/UnrealType.h"
 
@@ -73,6 +74,52 @@ bool FPlayerRollAbilityPolicyTest::RunTest(const FString& Parameters)
 		DefaultIntent.WorldDirection.Equals(FVector::ForwardVector));
 	TestFalse(TEXT("Default roll intent does not claim movement input"),
 		DefaultIntent.bHasMovementInput);
+
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FPlayerRollDirectionResolverTest,
+	"ArtisticSW.GAS.Roll.DirectionalInputResolution",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FPlayerRollDirectionResolverTest::RunTest(const FString& Parameters)
+{
+	auto CheckDirection = [this](
+		const TCHAR* Label,
+		const FRotator& ControlRot,
+		const FVector2D& Axes,
+		const FRotator& ActorRot,
+		float ExpectedYaw,
+		bool bExpectedHasInput)
+	{
+		bool bHasInput = !bExpectedHasInput;
+		const FVector Dir = SWPlayerLocomotion::ResolveDirectionalMoveWorld(ControlRot, Axes, ActorRot, bHasInput);
+		TestEqual(FString::Printf(TEXT("%s hasInput"), Label), bHasInput, bExpectedHasInput);
+		const float DeltaYaw = FMath::Abs(FMath::FindDeltaAngleDegrees(Dir.Rotation().Yaw, ExpectedYaw));
+		TestTrue(FString::Printf(TEXT("%s yaw (actual=%.2f expected=%.2f)"), Label, Dir.Rotation().Yaw, ExpectedYaw),
+			DeltaYaw < 0.1f);
+	};
+
+	const FRotator CamZero(0., 0., 0.);
+	const FRotator ActorZero(0., 0., 0.);
+	CheckDirection(TEXT("W forward"), CamZero, FVector2D(0., 1.), ActorZero, 0.f, true);
+	CheckDirection(TEXT("S backward"), CamZero, FVector2D(0., -1.), ActorZero, 180.f, true);
+	CheckDirection(TEXT("D right"), CamZero, FVector2D(1., 0.), ActorZero, 90.f, true);
+	CheckDirection(TEXT("A left"), CamZero, FVector2D(-1., 0.), ActorZero, -90.f, true);
+	CheckDirection(TEXT("W+D diagonal"), CamZero, FVector2D(1., 1.).GetSafeNormal(), ActorZero, 45.f, true);
+	CheckDirection(TEXT("S+A diagonal"), CamZero, FVector2D(-1., -1.).GetSafeNormal(), ActorZero, -135.f, true);
+	CheckDirection(TEXT("Rotated camera Yaw=90 + D"), FRotator(0., 90., 0.), FVector2D(1., 0.), ActorZero, 180.f, true);
+	CheckDirection(TEXT("Zero input fallback"), CamZero, FVector2D::ZeroVector, FRotator(0., 135., 0.), 135.f, false);
+
+	constexpr double Dt = 1.0 / 60.0;
+	TestTrue(TEXT("180-deg roll turn clamps to RollMaxTurnRateDegPerSec"),
+		FMath::IsNearlyEqual(FMath::Abs(SWPlayerLocomotion::ComputeRollTurnYawRate(0., 180., Dt)),
+			SWPlayerLocomotion::RollMaxTurnRateDegPerSec, 0.01));
+	TestTrue(TEXT("Small 10-deg roll turn reaches exact step rate without overshoot"),
+		FMath::IsNearlyEqual(SWPlayerLocomotion::ComputeRollTurnYawRate(0., 10., Dt), 600.0, 0.01));
+	TestTrue(TEXT("Zero delta roll turn returns zero rate"),
+		FMath::IsNearlyZero(SWPlayerLocomotion::ComputeRollTurnYawRate(45., 45., Dt), 0.01));
 
 	return !HasAnyErrors();
 }

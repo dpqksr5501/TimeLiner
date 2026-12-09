@@ -44,6 +44,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Ship|Boarding")
 	UShapeComponent* GetActiveBoardingInteractable() const;
 
+	// Wave motion can put a swimming pawn below the authored interaction shape.
+	static constexpr float SeaBoardingVerticalReach = 400.0f;
+	bool IsWithinSeaBoardingReach(const UPrimitiveComponent* Component, const FVector& Origin, float Reach) const;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ship|Boarding|Interaction")
 	EBoardingInteractionShape InteractionShape = EBoardingInteractionShape::Sphere;
 

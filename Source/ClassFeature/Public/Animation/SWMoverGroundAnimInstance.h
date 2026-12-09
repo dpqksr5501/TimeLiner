@@ -241,7 +241,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Locomotion|Ground", meta = (BlueprintThreadSafe))
 	EOffsetRootBoneMode GetPlayerRootRotationMode() const
 	{
-		return AirbornePoseBranch != 0 ? EOffsetRootBoneMode::Release : EOffsetRootBoneMode::Accumulate;
+		return (AirbornePoseBranch != 0 || bFullBodyMontageOwnsPose || bRollMontageOwnsFacing)
+			? EOffsetRootBoneMode::Release
+			: EOffsetRootBoneMode::Accumulate;
 	}
 
 	UFUNCTION(BlueprintPure, Category = "Locomotion|Ground", meta = (BlueprintThreadSafe))
@@ -384,6 +386,7 @@ private:
 	bool bMovingTakeoff = false;
 	bool bUsingJumpSequence = false;
 	bool bFullBodyMontageOwnsPose = false;
+	bool bRollMontageOwnsFacing = false;
 	bool bHasTimedGroundIdleTransition = false;
 	bool bGroundStopRecoveryComplete = false;
 	float GroundStopRecoveryTime = -1.f;

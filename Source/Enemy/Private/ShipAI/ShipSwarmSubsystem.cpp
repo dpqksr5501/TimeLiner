@@ -10,6 +10,8 @@
 #include "ShipAI/Abilities/EnemyShipObstacle.h"
 #include "Components/StaticMeshComponent.h"
 #include "EngineUtils.h"
+#include "GameFramework/PlayerController.h"
+#include "ShipAI/EnemyShipActivationLocations.h"
 #include "Ship.h"
 #include "ShipAttributeSet.h"
 
@@ -192,6 +194,55 @@ void UShipSwarmSubsystem::Deinitialize()
 	Super::Deinitialize();
 }
 
+FEnemyShipActivationLocations::FEnemyShipActivationLocations(UWorld& World)
+{
+	for (TActorIterator<AShip> It(&World); It; ++It)
+	{
+		const AShip* Ship = *It;
+		if (IsValid(Ship) && !Ship->IsEnemyShipForEffects()
+			&& Ship->ActorHasTag(TEXT("Player")) && !Ship->ActorHasTag(TEXT("Enemy")))
+		{
+			PlayerShips.Add(Ship->GetActorLocation());
+		}
+	}
+	for (FConstPlayerControllerIterator It = World.GetPlayerControllerIterator(); It; ++It)
+	{
+		const APlayerController* Controller = It->Get();
+		const APawn* Pawn = Controller ? Controller->GetPawn() : nullptr;
+		if (IsValid(Pawn) && !Pawn->IsA<AShip>())
+		{
+			PlayerPawns.Add(Pawn->GetActorLocation());
+		}
+	}
+}
+
+double FEnemyShipActivationLocations::GetInRangeDistanceSquared(const FVector& Location, float ShipRange) const
+{
+	// Nearby players need solid decks even while their ship is out of naval range.
+	constexpr float PawnContactRange = 10000.0f;
+	const float Range = FMath::Max(0.0f, ShipRange);
+	double Nearest = TNumericLimits<double>::Max();
+	const auto ConsiderLocations = [&](const TArray<FVector>& Locations, double RangeSquared)
+	{
+		for (const FVector& PlayerLocation : Locations)
+		{
+			const double DistanceSquared = FVector::DistSquared2D(Location, PlayerLocation);
+			if (DistanceSquared <= RangeSquared)
+			{
+				Nearest = FMath::Min(Nearest, DistanceSquared);
+			}
+		}
+	};
+	ConsiderLocations(PlayerShips, FMath::Square(Range));
+	ConsiderLocations(PlayerPawns, FMath::Square(FMath::Min(Range, PawnContactRange)));
+	return Nearest;
+}
+
+bool FEnemyShipActivationLocations::IsInRange(const FVector& Location, float ShipRange) const
+{
+	return GetInRangeDistanceSquared(Location, ShipRange) < TNumericLimits<double>::Max();
+}
+
 void UShipSwarmSubsystem::EvaluateDistanceOptimization()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SW_Swarm_DistanceOptimization);
@@ -201,16 +252,7 @@ void UShipSwarmSubsystem::EvaluateDistanceOptimization()
 		return;
 	}
 
-	TArray<FVector> PlayerShipLocations;
-	for (TActorIterator<AShip> It(World); It; ++It)
-	{
-		const AShip* Ship = *It;
-		if (IsValid(Ship) && !Ship->IsEnemyShipForEffects()
-			&& Ship->ActorHasTag(TEXT("Player")) && !Ship->ActorHasTag(TEXT("Enemy")))
-		{
-			PlayerShipLocations.Add(Ship->GetActorLocation());
-		}
-	}
+	const FEnemyShipActivationLocations ActivationLocations(*World);
 
 	TSet<AEnemyShip*> EvaluatedShips;
 	for (TPair<FName, TArray<TWeakObjectPtr<AEnemyShip>>>& SquadPair : SquadMap)
@@ -229,13 +271,8 @@ void UShipSwarmSubsystem::EvaluateDistanceOptimization()
 			}
 			EvaluatedShips.Add(EnemyShip);
 
-			const float RangeSquared = FMath::Square(FMath::Max(0.0f, EnemyShip->GetDistanceOptimizationRange()));
-			const bool bPlayerInRange = PlayerShipLocations.ContainsByPredicate(
-				[EnemyShip, RangeSquared](const FVector& PlayerLocation)
-				{
-					return FVector::DistSquared2D(EnemyShip->GetActorLocation(), PlayerLocation)
-						<= RangeSquared;
-				});
+			const bool bPlayerInRange = ActivationLocations.IsInRange(
+				EnemyShip->GetActorLocation(), EnemyShip->GetDistanceOptimizationRange());
 
 			if (EnemyShip->IsDistanceOptimizationDormant())
 			{

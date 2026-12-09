@@ -13,7 +13,7 @@ TimeLiner는 Unreal Engine 5.8.4 기반의 Windows 게임 프로젝트입니다.
    git lfs fsck --objects --pointers HEAD
    ```
 
-3. [ArtisticSW2026.uproject](ArtisticSW2026.uproject)를 엽니다. Unreal 프로젝트와 C++ 타깃에는 ArtisticSW2026 이름을 사용합니다.
+3. [ArtisticSW2026.uproject](ArtisticSW2026.uproject)를 엽니다. 이 저장소는 `TimeLiner`로 이관되었으나, 호환성을 위해 Unreal 프로젝트(`.uproject`), 모듈명, 빌드 타깃(`ArtisticSW2026Editor`, `ArtisticSW2026Server`), 패키징 서버 바이너리(`ArtisticSW2026Server.exe`)에는 기존 `ArtisticSW2026` 이름을 유지합니다.
 
 Windows에서 에디터 타깃을 명령줄로 빌드할 때는 UnrealBuildTool을 직접 실행하고 완료까지 기다립니다. `$engineRoot`에는 설치한 Unreal Engine 경로를 지정합니다.
 
@@ -26,5 +26,6 @@ $ubtPath = Join-Path $engineRoot 'Engine\Binaries\DotNET\UnrealBuildTool\UnrealB
 ## 문서 및 라이선스
 
 - [프로젝트 문서](docs/README.md)
+- [서버 빌드 및 패키징 가이드](Scripts/SERVER_BUILD.md)
 - [Git LFS 저장 경로와 점검 방법](docs/Git_LFS_Disk_Recovery.md)
 - [라이선스 및 서드파티 고지](THIRD_PARTY_NOTICES.md)

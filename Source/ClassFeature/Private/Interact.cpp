@@ -11,7 +11,8 @@
 #include "Camera/CameraComponent.h"
 #include "AbilitySystemComponent.h"
 #include "DrawDebugHelpers.h"
-#include "BasePlayer.h"
+#include "ShipBoardingPoint.h"
+#include "SwimmingComponent.h"
 #include "Storage/StorageInteractionDiagnostics.h"
 
 void UInteract::ActivateAbility(const FGameplayAbilitySpecHandle Handle,
@@ -383,8 +384,19 @@ bool UInteract::ValidateServerTarget(AActor* Caster, UPrimitiveComponent* Compon
 	const float Reach = FMath::Max(0.f, InteractTraceDistance) + FMath::Max(0.f, InteractTraceRadius) +
 	                    FMath::Max(0.f, ServerReachTolerance);
 	const FVector Origin = Caster->GetActorLocation();
-	return FMath::IsFinite(Reach) && !Origin.ContainsNaN() &&
-	       Component->Bounds.GetBox().ComputeSquaredDistanceToPoint(Origin) <= FMath::Square(Reach);
+	if (!FMath::IsFinite(Reach) || Origin.ContainsNaN())
+	{
+		return false;
+	}
+	if (const AShipBoardingPoint* Point = Cast<AShipBoardingPoint>(Component->GetOwner()))
+	{
+		const USwimmingComponent* Swimming = Caster->FindComponentByClass<USwimmingComponent>();
+		if (Swimming && Swimming->IsCustomSwimming())
+		{
+			return Point->IsWithinSeaBoardingReach(Component, Origin, Reach);
+		}
+	}
+	return Component->Bounds.GetBox().ComputeSquaredDistanceToPoint(Origin) <= FMath::Square(Reach);
 }
 
 void UInteract::OnTargetDataTimeout()

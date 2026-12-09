@@ -10,6 +10,19 @@
   project `Damage` meta attribute is rejected while `State.Invulnerable` exists.
 - `FRollIntent` is the animation-independent handoff contract. The root-motion
   montage executor consumes it now; Motion Matching can consume it later.
+- For Mover pawns (`LocomotionMover != nullptr`), `SWPlayerLocomotion::ResolveDirectionalMoveWorld`
+  and `ABasePlayer::ResolveMoverRollDirection` convert pressed WASD axes (`MoverMoveAxes`
+  with fallback to `AnimStateComponent->CachedMoveInput` and `UEnhancedPlayerInput::GetActionValue`)
+  relative to `ControlRotation` yaw, and pass that resolved heading through `Key.Default.C`
+  `EventMagnitude` so server and local prediction execute the roll in the same pressed direction
+  (falling back to actor forward when stationary with no directional input). While
+  `bRollMontageOwnsFacing` is active, `USWMoverGroundAnimInstance` also releases/bypasses
+  `OffsetRootBone` so the visual skeletal mesh immediately aligns to the roll heading on the
+  first press without waiting for Strafe offset decay. To avoid a harsh 1-frame snap when
+  turning 90°/180°, Mover pawns skip the immediate `SetActorRotation` snap in
+  `StartRollExecution` and turn via `SWPlayerLocomotion::ComputeRollTurnYawRate`
+  (`RollMaxTurnRateDegPerSec = 1200°/s`) in `FSWMoverMontageRootMove` while keeping displacement
+  instant along `TranslationDirection`.
 
 ## Editor setup required for the MVP
 
@@ -53,6 +66,7 @@ system.
 ## Verification
 
 - `ArtisticSW.GAS.Roll.AbilityPolicy`
+- `ArtisticSW.GAS.Roll.DirectionalInputResolution`
 - `ArtisticSW.GAS.Roll.InvulnerabilityDamageGate`
 - Montage completion, interruption, and ability cancellation all remove
   `State.Invulnerable` through `EndAbility`.

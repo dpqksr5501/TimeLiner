@@ -33,7 +33,7 @@ Woman/Man BP의 상속된 `CameraZoom` 컴포넌트에서 `Camera > Manual Zoom`
 
 줌 설정은 RPC/복제 대상이 아니다. 로컬 Controller의 transient 기본 거리로 같은 Controller에서의 캐릭터 교체·재소유 시 이어받는다. 기존 방 진행 CameraZoom 필드에는 실제 조준/질주 길이 대신 기본 거리를 기록하고, 복원할 때 이미 있는 로컬 선호값을 우선한다. 원격 플레이어의 로컬 선택을 서버에 동기화하지 않는다. 앱 재실행/재접속/새 Controller까지 유지하는 영구 사용자 설정은 이번 범위에 포함하지 않는다.
 
-이전 `SWCameraSpringArmComponent` 및 베이크 프록시는 충돌 회피를 명시적으로 다시 켤 때 사용할 수 있도록 남아 있다. 기본 플레이어 카메라는 `BeginPlay`에서 새 설정을 적용하므로 기존 BP에 직렬화된 `bDoCollisionTest=true`도 기본적으로 꺼진다. 배 조종 카메라 설정은 변경하지 않았다.
+이전 `SWCameraSpringArmComponent` 및 베이크 프록시는 충돌 회피를 명시적으로 다시 켤 때 사용할 수 있도록 남아 있다. 기본 플레이어 카메라는 `ABasePlayer` 생성자/초기화에서 `bDoCollisionTest = false`를 유지해 수동 줌 상태를 보존하는 한편, `USWCameraSpringArmComponent::bPreventHullAndTerrainClipping = true`를 통해 선박 갑판·선체(`ShipDeck` 프로파일, `CameraObstacleMesh`, `SW.Camera.Block` 태그) 및 정적 지형(`ECC_WorldStatic`)에 한해서만 카메라 관통을 방지한다. 따라서 해상 승선 직후 카메라가 갑판 아래로 들어가거나 선체 측면에서 선실 밖으로 빠지는 현상을 막고, 난간·캐릭터·일반 프롭에는 카메라가 불필요하게 당겨지지 않는다. (해당 보호만 끄려면 `SWCameraBoom->bPreventHullAndTerrainClipping = false`로 되돌린다.) 배 조종 카메라 설정은 변경하지 않았다.
 
 ## 검증
 

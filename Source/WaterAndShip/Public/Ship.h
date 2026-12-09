@@ -1172,6 +1172,7 @@ protected:
 
 	void Disembark();
 	void UpdateHelmInteractionAvailability();
+	void BoardFromSeaAt(AActor* Interactor, USceneComponent* Destination);
 	bool FindHelmStandingLocation(ACharacter* Character, FVector& OutStandingLocation) const;
 	void HandleShipHealthChanged(const struct FOnAttributeChangeData& Data);
 	void TryActivateRepairPointAfterHit(float NewHealth);
@@ -1195,6 +1196,7 @@ protected:
 	void SetLocalHelmRiderHeadHidden(bool bShouldHide);
 	void RememberFollowCameraState(APlayerController* PlayerController);
 	void RestoreRememberedFollowCameraState(APlayerController* PlayerController);
+	void SetLocalHelmInputMapping(const APlayerController* PlayerController, bool bEnabled) const;
 
 	// ---- Passenger Reference ----
 	UPROPERTY(ReplicatedUsing = OnRep_RidingPlayer)

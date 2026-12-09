@@ -1,11 +1,14 @@
 #include "Movement/SWMoverWalkingMode.h"
 
 #include "BasePlayer.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/SceneComponent.h"
 #include "DefaultMovementSet/Modes/FallingMode.h"
 #include "DefaultMovementSet/Settings/CommonLegacyMovementSettings.h"
+#include "Engine/World.h"
 #include "Movement/SWMoverSwimmingMode.h"
 #include "MoverDataModelTypes.h"
+#include "MoveLibrary/FloorQueryUtils.h"
 #include "MoveLibrary/MoverBlackboard.h"
 #include "MoveLibrary/MovementUtils.h"
 #include "UObject/UnrealType.h"
@@ -44,7 +47,7 @@ bool FSWMoverMountEffect::ApplyMovementEffect(FApplyMovementEffectParams& Params
 	State.SetTransforms_WorldSpace(Target.GetLocation(), Target.Rotator(), FVector::ZeroVector, FVector::ZeroVector,
 		bMount ? Base.Get() : nullptr);
 	State.MoveDirectionIntent = FVector::ZeroVector;
-	Output.MovementMode = bMount ? USWMoverMountedMode::ModeName : DefaultModeNames::Walking;
+	Output.MovementMode = bMount ? USWMoverMountedMode::ModeName : (Frame ? DefaultModeNames::Walking : DefaultModeNames::Falling);
 
 	UMoverBlackboard* Blackboard = Params.MoverComp->GetSimBlackboard_Mutable();
 	Blackboard->Invalidate(CommonBlackboard::LastFloorResult);
@@ -147,11 +150,22 @@ void USWPlayerMoverComponent::RefreshBasedFrame(const FTransform&, const FMoverT
 
 	// Mover's late based tick has updated the capsule and the pending network state.
 	// Publish that same frame to readers of the committed state before animation samples it.
+	const FVector DeltaLocation = Capsule->GetComponentLocation() - Previous->GetLocation_WorldSpace();
 	FMoverSyncState Frame = GetSyncState();
 	auto& State = Frame.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
 	State.SetTransforms_WorldSpace(Capsule->GetComponentLocation(), Capsule->GetComponentRotation(),
 		Previous->GetVelocity_WorldSpace(), Previous->GetAngularVelocityDegrees_WorldSpace(),
 		Previous->GetMovementBase(), Previous->GetMovementBaseBoneName());
+	if (UMoverBlackboard* Blackboard = GetSimBlackboard_Mutable())
+	{
+		FFloorCheckResult Floor;
+		if (Blackboard->TryGet(CommonBlackboard::LastFloorResult, Floor) && Floor.IsWalkableFloor())
+		{
+			Floor.HitResult.ImpactPoint += DeltaLocation;
+			Floor.HitResult.Location += DeltaLocation;
+			Blackboard->Set(CommonBlackboard::LastFloorResult, Floor);
+		}
+	}
 	const FMoverAuxStateContext AuxState = CachedLastAuxState;
 	UpdateCachedFrameState(&Frame, &AuxState);
 }
@@ -283,9 +297,85 @@ void USWMoverWalkingMode::OnUnregistered(const FMoverSimContext& SimContext)
 
 void USWMoverWalkingMode::SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& Output)
 {
-	if (ensure(SmoothWalking))
+	if (!ensure(SmoothWalking))
 	{
-		SmoothWalking->SimulationTick_Implementation(Params, Output);
+		return;
+	}
+
+	SmoothWalking->SimulationTick_Implementation(Params, Output);
+
+	if (!Output.MovementEndState.NextModeName.IsNone() && Output.MovementEndState.NextModeName != DefaultModeNames::Walking)
+	{
+		return;
+	}
+
+	UMoverComponent* Mover = GetMoverComponent();
+	UCapsuleComponent* Capsule = Cast<UCapsuleComponent>(Params.MovingComps.UpdatedComponent.Get());
+	UMoverBlackboard* Blackboard = Mover ? Mover->GetSimBlackboard_Mutable() : nullptr;
+	FMoverDefaultSyncState* OutputSync = Output.SyncState.SyncStateCollection.FindMutableDataByType<FMoverDefaultSyncState>();
+	if (!Mover || !Capsule || !Blackboard || !OutputSync || !Capsule->GetWorld())
+	{
+		return;
+	}
+
+	// Dynamic thin surfaces (such as moving ship decks) can leave a penetrating capsule
+	// unresolved across UFloorQueryUtils's line-trace fallback and swept floor adjustment.
+	FFloorCheckResult Floor;
+	if (!Blackboard->TryGet(CommonBlackboard::LastFloorResult, Floor) || !Floor.IsWalkableFloor()
+		|| !UBasedMovementUtils::IsADynamicBase(Floor.HitResult.GetComponent()))
+	{
+		return;
+	}
+
+	// Mirror UE::FloorQueryUtility::MIN_FLOOR_DIST (1.9f) / MAX_FLOOR_DIST (2.4f), which are not MOVER_API exported in UE 5.8.
+	constexpr float SWMinFloorDist = 1.9f;
+	constexpr float SWMaxFloorDist = 2.4f;
+
+	const FVector Up = Mover->GetUpDirection();
+	const FVector CapsuleLoc = Capsule->GetComponentLocation();
+	const float HalfHeight = Capsule->GetScaledCapsuleHalfHeight();
+	const float Radius = Capsule->GetScaledCapsuleRadius();
+	const float CapsuleBottomUp = CapsuleLoc.Dot(Up) - HalfHeight;
+	const float FloorImpactUp = Floor.HitResult.ImpactPoint.Dot(Up);
+	const float Penetration = FloorImpactUp - CapsuleBottomUp;
+	if (Penetration <= SWMaxFloorDist || Penetration >= HalfHeight)
+	{
+		return;
+	}
+
+	constexpr float DesiredClearance = (SWMinFloorDist + SWMaxFloorDist) * 0.5f;
+	const FVector LiftedLoc = CapsuleLoc + Up * (Penetration + DesiredClearance);
+	const float ProbeRadius = FMath::Max(1.0f, Radius * 0.85f);
+	const float HeadReach = FMath::Max(0.0f, HalfHeight - Radius);
+	FCollisionQueryParams CeilingParams(SCENE_QUERY_STAT(SWMoverDeckLiftClearance), false, Capsule->GetOwner());
+	FCollisionResponseParams CeilingResponse;
+	UMovementUtils::InitCollisionParams(Capsule, CeilingParams, CeilingResponse);
+	FHitResult CeilingHit;
+	const bool bCeilingBlocked = Capsule->GetWorld()->SweepSingleByChannel(
+		CeilingHit, LiftedLoc, LiftedLoc + Up * HeadReach, FQuat::Identity,
+		Capsule->GetCollisionObjectType(), FCollisionShape::MakeSphere(ProbeRadius), CeilingParams, CeilingResponse);
+	if (bCeilingBlocked)
+	{
+		return;
+	}
+
+	Capsule->SetWorldLocation(LiftedLoc, false, nullptr, ETeleportType::TeleportPhysics);
+	OutputSync->SetTransforms_WorldSpace(LiftedLoc, OutputSync->GetOrientation_WorldSpace(),
+		OutputSync->GetVelocity_WorldSpace(), OutputSync->GetAngularVelocityDegrees_WorldSpace(),
+		OutputSync->GetMovementBase(), OutputSync->GetMovementBaseBoneName());
+	Capsule->ComponentVelocity = OutputSync->GetVelocity_WorldSpace();
+
+	Floor.FloorDist = DesiredClearance;
+	Floor.LineDist = DesiredClearance;
+	Floor.bLineTrace = false;
+	Floor.HitResult.bStartPenetrating = false;
+	Blackboard->Set(CommonBlackboard::LastFloorResult, Floor);
+
+	if (OutputSync->GetMovementBase())
+	{
+		FRelativeBaseInfo BaseInfo;
+		BaseInfo.SetFromFloorResult(Floor, LiftedLoc, Up);
+		Blackboard->Set(CommonBlackboard::LastFoundDynamicMovementBase, BaseInfo);
 	}
 }
 

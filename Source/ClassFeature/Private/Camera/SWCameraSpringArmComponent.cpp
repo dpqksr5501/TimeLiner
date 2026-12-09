@@ -9,6 +9,22 @@ namespace
 {
 	const FName CameraBlockTag(TEXT("SW.Camera.Block"));
 	const FName CameraIgnoreTag(TEXT("SW.Camera.Ignore"));
+	const FName ShipDeckProfileName(TEXT("ShipDeck"));
+	const FName CameraObstacleMeshName(TEXT("CameraObstacleMesh"));
+
+	bool IsStructuralCameraBlocker(const UPrimitiveComponent* Component)
+	{
+		if (!Component) return false;
+		if (Component->ComponentHasTag(CameraBlockTag)) return true;
+		const AActor* Owner = Component->GetOwner();
+		if (Owner && Owner->ActorHasTag(CameraBlockTag)) return true;
+		if (Component->GetCollisionProfileName() == ShipDeckProfileName
+			|| Component->GetFName() == CameraObstacleMeshName)
+		{
+			return true;
+		}
+		return Component->GetCollisionObjectType() == ECC_WorldStatic;
+	}
 }
 
 bool USWCameraSpringArmComponent::ShouldIgnoreCameraComponent(
@@ -47,14 +63,16 @@ void USWCameraSpringArmComponent::UpdateDesiredArmLocation(
 	LastBlockingComponent.Reset();
 	LastIgnoredComponentCount = 0;
 	bLastSweepBudgetExhausted = false;
-	Super::UpdateDesiredArmLocation(bDoTrace, bDoLocationLag, bDoRotationLag, DeltaTime);
+	const bool bShouldTrace = bDoTrace || bPreventHullAndTerrainClipping;
+	Super::UpdateDesiredArmLocation(bShouldTrace, bDoLocationLag, bDoRotationLag, DeltaTime);
 }
 
 FVector USWCameraSpringArmComponent::BlendLocations(const FVector& DesiredArmLocation,
 	const FVector& TraceHitLocation, bool bHitSomething, float DeltaTime)
 {
 	const APawn* PawnOwner = Cast<APawn>(GetOwner());
-	if (!bEnableObstaclePolicy || !bHitSomething || !GetWorld()
+	const bool bStructuralClipOnly = !bDoCollisionTest && bPreventHullAndTerrainClipping;
+	if ((!bEnableObstaclePolicy && !bStructuralClipOnly) || !bHitSomething || !GetWorld()
 		|| GetWorld()->GetNetMode() == NM_DedicatedServer
 		|| (PawnOwner && !PawnOwner->IsLocallyControlled()))
 	{
@@ -75,10 +93,12 @@ FVector USWCameraSpringArmComponent::BlendLocations(const FVector& DesiredArmLoc
 		}
 
 		UPrimitiveComponent* Component = Hit.GetComponent();
-		const bool bIgnoreComponent = ShouldIgnoreCameraComponent(Component, bIgnoreCharacters);
-		// Stop on the final query even when pass-through was requested. There may be
-		// an unseen wall behind this component; never return the untested far position.
-		if (!bIgnoreComponent || Sweep + 1 == SweepLimit)
+		const bool bIgnoreComponent = bStructuralClipOnly
+			? !IsStructuralCameraBlocker(Component)
+			: ShouldIgnoreCameraComponent(Component, bIgnoreCharacters);
+		// Stop on the final query even when pass-through was requested, except in structural-only
+		// mode where we must not retract onto railings/characters when bDoCollisionTest is off.
+		if (!bIgnoreComponent || (!bStructuralClipOnly && Sweep + 1 == SweepLimit))
 		{
 			LastBlockingComponent = Component;
 			bLastSweepBudgetExhausted = Sweep + 1 == SweepLimit && bIgnoreComponent;
@@ -88,5 +108,5 @@ FVector USWCameraSpringArmComponent::BlendLocations(const FVector& DesiredArmLoc
 		Params.AddIgnoredComponent(Component);
 		++LastIgnoredComponentCount;
 	}
-	return TraceHitLocation;
+	return bStructuralClipOnly ? DesiredArmLocation : TraceHitLocation;
 }

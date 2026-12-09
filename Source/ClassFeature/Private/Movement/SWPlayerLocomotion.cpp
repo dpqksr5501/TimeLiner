@@ -65,6 +65,32 @@ void SWPlayerLocomotion::WriteMoverInput(FMoverInputCmdContext& InputCmd, const 
 	InputCmd.InputCollection.FindOrAddMutableDataByType<FSWPlayerLocomotionInputs>() = Requests;
 }
 
+FVector SWPlayerLocomotion::ResolveDirectionalMoveWorld(const FRotator& ControlRotation, FVector2D LocalAxes,
+	const FRotator& FallbackActorRotation, bool& bOutHasDirectionalInput)
+{
+	if (!LocalAxes.ContainsNaN() && LocalAxes.SizeSquared() > 0.01f)
+	{
+		const FRotator ControlYaw(0., ControlRotation.Yaw, 0.);
+		bOutHasDirectionalInput = true;
+		return ControlYaw.RotateVector(FVector(LocalAxes.Y, LocalAxes.X, 0.))
+			.GetSafeNormal2D(UE_SMALL_NUMBER, FVector::ForwardVector);
+	}
+
+	bOutHasDirectionalInput = false;
+	return FRotator(0., FallbackActorRotation.Yaw, 0.).Vector()
+		.GetSafeNormal2D(UE_SMALL_NUMBER, FVector::ForwardVector);
+}
+
+double SWPlayerLocomotion::ComputeRollTurnYawRate(double CurrentYaw, double TargetYaw, double StepSeconds)
+{
+	if (StepSeconds <= UE_SMALL_NUMBER)
+	{
+		return 0.0;
+	}
+	const double DeltaYaw = FMath::FindDeltaAngleDegrees(CurrentYaw, TargetYaw);
+	return FMath::Clamp(DeltaYaw / StepSeconds, -RollMaxTurnRateDegPerSec, RollMaxTurnRateDegPerSec);
+}
+
 ESWPlayerGait SWPlayerLocomotion::ResolveGait(const FMoverDataCollection& Inputs)
 {
 	const auto* Move = Inputs.FindDataByType<FCharacterDefaultInputs>();

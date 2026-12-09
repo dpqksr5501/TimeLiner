@@ -146,6 +146,20 @@ UShapeComponent* AShipBoardingPoint::GetActiveBoardingInteractable() const
 	return SelectedShape;
 }
 
+bool AShipBoardingPoint::IsWithinSeaBoardingReach(
+	const UPrimitiveComponent* Component, const FVector& Origin, float Reach) const
+{
+	const AShip* Ship = GetOwningShip();
+	if (!IsValid(Ship) || !Ship->AllowsPlayerBoarding() || !IsValid(Component)
+		|| Component != GetActiveBoardingInteractable() || !Component->IsQueryCollisionEnabled())
+	{
+		return false;
+	}
+
+	const FVector Closest = Component->Bounds.GetBox().GetClosestPointTo(Origin);
+	return (Closest - Origin).SizeSquared2D() <= FMath::Square(Reach)
+		&& FMath::Abs(Closest.Z - Origin.Z) <= Reach + SeaBoardingVerticalReach;
+}
 
 AShip* AShipBoardingPoint::GetOwningShip() const
 {

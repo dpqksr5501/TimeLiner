@@ -1,6 +1,14 @@
 # 구현 문서 안내
 
-최신 갱신: 2026-10-28. 사운드 통합·적 발 접촉·함선/물/날씨 음향과 검증 요약을 추가했다. 갑판 적 생명주기·저장/복제·근접 전투·PCG·함선 편성의 기존 대조 기록은 2026-10-08 기준이다. 문서별 작성일·검증 범위를 함께 확인하며 전체 시스템을 이번에 다시 검증했다는 뜻은 아니다.
+최신 갱신: 2026-12-09. UE 5.8.4 `TimeLiner` 이관 검증 및 라이브 PIE QA 결과를 반영하여 이동·카메라·구르기·날씨·서버 빌드·서드파티 고지 문서를 보강했다. 사운드 통합·적 발 접촉·함선/물/날씨 음향 검증 요약은 2026-10-28, 갑판 적 생명주기·저장/복제·근접 전투·PCG·함선 편성의 기존 대조 기록은 2026-10-08 기준이다. 문서별 작성일·검증 범위를 함께 확인하며 전체 시스템을 이번에 다시 검증했다는 뜻은 아니다.
+
+## 2026-12-09 UE 5.8.4 `TimeLiner` 이관·라이브 QA 반영 사항
+
+- **동적 선박 갑판 관통 보정 (`SWMoverWalkingMode`)**: `BP_EnemyShip` 등의 얇은 동적 갑판(`DeckMesh_Simple`) 위에서 캡슐이 바닥에 관통한 채 `Walking`이 유지되던 현상을 천장 간섭 검사 포함 상향 보정 및 `LastFloorResult` / `LastFoundDynamicMovementBase` 동기화로 해결 (`Lvl_CY` 상갑판·선실·파도·점프·착지 재검증).
+- **선체/지형 카메라 관통 방지**: [플레이어 수동 카메라 줌](Player_Manual_Camera_Zoom.md) · [카메라 장애물 정책](Camera_Obstacle_Policy.md) — `bDoCollisionTest = false` 수동 줌을 유지하면서 `USWCameraSpringArmComponent::bPreventHullAndTerrainClipping`으로 `ShipDeck`/`CameraObstacleMesh`/`ECC_WorldStatic` 관통만 차단.
+- **Mover 방향 구르기 (`C` + WASD)**: [Player Roll MVP Handoff](Player_Roll_MVP_Handoff.md) — `SWPlayerLocomotion::ResolveDirectionalMoveWorld` 및 `ABasePlayer::ResolveMoverRollDirection`으로 컨트롤러 시점 기준 이동 입력 방향 구르기 및 정지 시 정면 폴백을 일치시키고 `Key.Default.C` `EventMagnitude`로 클라이언트·서버 예측 동기화. `USWMoverGroundAnimInstance`는 `bRollMontageOwnsFacing` 중 `OffsetRootBone`을 즉시 `Release`/바이패스하고, `FSWMoverMontageRootMove`는 `SWPlayerLocomotion::ComputeRollTurnYawRate`(`RollMaxTurnRateDegPerSec = 1200°/s`)와 0프레임 `SetActorRotation` 스냅 제거로 첫 입력부터 즉시 방향 이동과 부드러운 고속 회전을 함께 보장.
+- **날씨 이벤트 스폰 가드 & 적선 풀 기상 우선순위**: `ASWNetworkWeatherActor::EnterSegment`에서 `GetPlayerPawn(0)` 준비 전 `WeatherEventCall` 호출 보류(`BP_WeatherEvent_Effect` `SpawnEmitterAttached` `Accessed None` 제거), `AEnemyShipBundlePool::ProcessTransitionQueue`의 `Wake` 우선 처리, `USWShipBoardingValidationLibrary::QueueRelocate` Mover 베이스 해제 적용.
+- **이관 및 서드파티 고지**: [서버 빌드 가이드](../Scripts/SERVER_BUILD.md) 예제 경로 정리, [루트 README](../README.md) 및 [서드파티 고지](../THIRD_PARTY_NOTICES.md)에 외부 에셋 팩 확인 목록 추가.
 
 ## 현재 구현과 설정
 

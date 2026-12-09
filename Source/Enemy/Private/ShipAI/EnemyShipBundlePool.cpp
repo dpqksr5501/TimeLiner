@@ -1,5 +1,6 @@
 #include "ShipAI/EnemyShipBundlePool.h"
 #include "ShipAI/EnemyShipDiagnostics.h"
+#include "ShipAI/EnemyShipActivationLocations.h"
 #include "DeckAI/DeckWalkAreaComponent.h"
 #include "DeckAI/DeckWaypointComponent.h"
 #include "HAL/IConsoleManager.h"
@@ -895,7 +896,7 @@ namespace
 			*Home.ToCompactString(), Distance, PawnDistanceSq < TNumericLimits<double>::Max() ? FMath::Sqrt(PawnDistanceSq) : -1.0,
 			*GetNameSafe(NearestShip), NearestShip ? *NearestShip->GetActorLocation().ToCompactString() : TEXT("None"),
 			NearestShip ? NearestShip->GetVelocity().Size2D() : 0.0, Placement.ActivationRange,
-			NearestShip && Distance <= FMath::Max(0.f, Placement.ActivationRange));
+			FEnemyShipActivationLocations(*World).IsInRange(Home, Placement.ActivationRange));
 	}
 
 	void LogQueueEvent(UWorld* World, const TCHAR* Event, const FEnemyShipPoolTransition& Job, AEnemyShip* Ship,
@@ -991,30 +992,33 @@ void AEnemyShipBundlePool::ProcessTransitionQueue(double Deadline)
 	{
 		int32 SelectedIndex = 0;
 		const TCHAR* SelectionPolicy = TEXT("FIFO");
-		if (TransitionRequests[0].Kind == EEnemyShipPoolWork::Wake)
+		const bool bHasWakeRequest = TransitionRequests.ContainsByPredicate(
+			[](const FEnemyShipPoolTransition& Request) { return Request.Kind == EEnemyShipPoolWork::Wake; });
+		if (bHasWakeRequest)
 		{
-			TArray<FVector> PlayerLocations;
-			for (TActorIterator<AShip> It(GetWorld()); It; ++It)
-				if (!It->IsEnemyShipForEffects() && It->ActorHasTag(TEXT("Player")) && !It->ActorHasTag(TEXT("Enemy"))) PlayerLocations.Add(It->GetActorLocation());
-			if (!PlayerLocations.IsEmpty())
+			const FEnemyShipActivationLocations ActivationLocations(*GetWorld());
+			SelectionPolicy = TEXT("NearestPlayer");
+			double NearestDistanceSq = TNumericLimits<double>::Max();
+			for (int32 Index = 0; Index < TransitionRequests.Num(); ++Index)
 			{
-				SelectionPolicy = TEXT("NearestPlayerShip");
-				double NearestDistanceSq = TNumericLimits<double>::Max();
-				for (int32 Index = 0; Index < TransitionRequests.Num(); ++Index)
+				const FEnemyShipPoolTransition& Request = TransitionRequests[Index];
+				if (Request.Kind != EEnemyShipPoolWork::Wake) continue;
+				const double DistanceSq = ActivationLocations.GetInRangeDistanceSquared(
+					Request.Definition.HomeTransform.GetLocation(), Request.Definition.ActivationRange);
+				if (SelectedIndex == 0 && TransitionRequests[0].Kind != EEnemyShipPoolWork::Wake)
 				{
-					const FEnemyShipPoolTransition& Request = TransitionRequests[Index];
-					if (Request.Kind != EEnemyShipPoolWork::Wake) continue;
-					double DistanceSq = TNumericLimits<double>::Max();
-					for (const FVector& Position : PlayerLocations) DistanceSq = FMath::Min(DistanceSq, FVector::DistSquared2D(Position, Request.Definition.HomeTransform.GetLocation()));
-					if (DistanceSq < NearestDistanceSq || (DistanceSq == NearestDistanceSq && Request.RequestedAt < TransitionRequests[SelectedIndex].RequestedAt))
-					{
-						NearestDistanceSq = DistanceSq;
-						SelectedIndex = Index;
-					}
+					NearestDistanceSq = DistanceSq;
+					SelectedIndex = Index;
+					continue;
+				}
+				if (DistanceSq < NearestDistanceSq || (DistanceSq == NearestDistanceSq && Request.RequestedAt < TransitionRequests[SelectedIndex].RequestedAt))
+				{
+					NearestDistanceSq = DistanceSq;
+					SelectedIndex = Index;
 				}
 			}
 		}
-		// Only exchange Wake slots; cleanup and reserve work keep their existing order.
+		// Prioritize Wake requests (and nearest player wake among them) ahead of Reserve/Trim/Sleep.
 		TransitionRequests.Swap(0, SelectedIndex);
 		Transition = MakeUnique<FEnemyShipPoolTransition>(MoveTemp(TransitionRequests[0]));
 		TransitionRequests.RemoveAt(0, 1, EAllowShrinking::No);
@@ -1028,10 +1032,9 @@ void AEnemyShipBundlePool::ProcessTransitionQueue(double Deadline)
 		LogQueueEvent(GetWorld(), TEXT("Progress"), *Transition, TransitionShip, TransitionRequests.Num(), CountActiveBundles(), IdleBundles.Num(), QueueWorkName(Transition->Kind));
 		if (Transition->Kind == EEnemyShipPoolWork::Wake)
 		{
-			bool bInRange = false;
-			for (TActorIterator<AShip> It(GetWorld()); It; ++It)
-				if (!It->IsEnemyShipForEffects() && It->ActorHasTag(TEXT("Player")) && !It->ActorHasTag(TEXT("Enemy"))
-					&& FVector::DistSquared2D(It->GetActorLocation(), Transition->Definition.HomeTransform.GetLocation()) <= FMath::Square(FMath::Max(0.f, Transition->Definition.ActivationRange))) { bInRange = true; break; }
+			const FEnemyShipActivationLocations ActivationLocations(*GetWorld());
+			const bool bInRange = ActivationLocations.IsInRange(
+				Transition->Definition.HomeTransform.GetLocation(), Transition->Definition.ActivationRange);
 			if (!bInRange)
 			{
 				if (IsValid(TransitionShip)) DestroyBundle(TransitionShip);
@@ -1091,6 +1094,12 @@ bool AEnemyShipBundlePool::StepTransition(FEnemyShipPoolTransition& Job, double 
 		{
 			TransitionShip = Placement->ActiveShip;
 			if (!IsValid(TransitionShip) || !TransitionShip->IsDistanceOptimizationDormant()) return true;
+			const FEnemyShipActivationLocations ActivationLocations(*GetWorld());
+			if (ActivationLocations.IsInRange(TransitionShip->GetActorLocation(), Placement->ActivationRange))
+			{
+				TransitionShip->SetDistanceOptimizationDormant(false);
+				return true;
+			}
 			TransitionShip->SetBundlePoolIdle(true); ++Job.Stage; return false;
 		}
 		AEnemyShip* Ship = TransitionShip;
@@ -1350,9 +1359,7 @@ void AEnemyShipBundlePool::Evaluate()
 	const auto* Room = GetWorld()->GetSubsystem<USWRoomSnapshotSubsystem>();
 	if (bChangingPool || (Room && Room->IsRestoringSnapshot())) return;
 	DiscoverPlacedShips();
-	TArray<FVector> Players;
-	for (TActorIterator<AShip> It(GetWorld()); It; ++It)
-		if (!It->IsEnemyShipForEffects() && It->ActorHasTag(TEXT("Player")) && !It->ActorHasTag(TEXT("Enemy"))) Players.Add(It->GetActorLocation());
+	const FEnemyShipActivationLocations ActivationLocations(*GetWorld());
 	for (FEnemyShipBundlePlacement& Placement : Placements)
 	{
 		if (Placement.bDestroyed || Placement.bUnloaded) continue;
@@ -1371,8 +1378,8 @@ void AEnemyShipBundlePool::Evaluate()
 		}
 		if (Placement.bDormant)
 		{
-			const bool bInRange = Players.ContainsByPredicate([&](const FVector& Position)
-			{ return FVector::DistSquared2D(Position, Placement.HomeTransform.GetLocation()) <= FMath::Square(FMath::Max(0.f, Placement.ActivationRange)); });
+			const bool bInRange = ActivationLocations.IsInRange(
+				Placement.HomeTransform.GetLocation(), Placement.ActivationRange);
 			if (bInRange)
 			{
 				// A deterministic definition error must not spawn/destroy a bundle every 0.5 seconds.
@@ -1382,7 +1389,8 @@ void AEnemyShipBundlePool::Evaluate()
 			}
 			else LastWakeErrors.Remove(Placement.StableId);
 		}
-		else if (IsValid(Placement.ActiveShip) && Placement.ActiveShip->IsDistanceOptimizationDormant())
+		else if (IsValid(Placement.ActiveShip) && Placement.ActiveShip->IsDistanceOptimizationDormant()
+			&& !ActivationLocations.IsInRange(Placement.ActiveShip->GetActorLocation(), Placement.ActivationRange))
 		{
 			TArray<AActor*> Bundle;
 			Placement.ActiveShip->CollectBundleActors(Bundle);

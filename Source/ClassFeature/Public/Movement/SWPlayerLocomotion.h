@@ -59,9 +59,15 @@ namespace SWPlayerLocomotion
 	void WriteMoverInput(FMoverInputCmdContext& InputCmd, const FRotator& ControlRotation, FVector2D LocalAxes,
 		const FSWPlayerLocomotionInputs& Requests, bool bJumpHeld, bool bJumpPressed);
 
+	FVector ResolveDirectionalMoveWorld(const FRotator& ControlRotation, FVector2D LocalAxes,
+		const FRotator& FallbackActorRotation, bool& bOutHasDirectionalInput);
+
 	inline constexpr double MinSprintForwardDot = 0.70;
+	inline constexpr double RollMaxTurnRateDegPerSec = 1200.0;
 	inline constexpr float JumpLaunchSpeed = 500.f;
 	inline constexpr float WalkInputScale = 165.f / 500.f;
+
+	double ComputeRollTurnYawRate(double CurrentYaw, double TargetYaw, double StepSeconds);
 
 	inline float GetGroundAcceleration(ESWPlayerGait Gait)
 	{

@@ -3,12 +3,15 @@
 #include "AbilitySystemComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Animation/LocomotionAnimStateComponent.h"
 #include "Animation/SWMoverGroundAnimInstance.h"
 #include "BaseGameplayTags.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "DefaultMovementSet/Settings/CommonLegacyMovementSettings.h"
+#include "EnhancedPlayerInput.h"
 #include "GameFramework/Controller.h"
+#include "GameFramework/PlayerController.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "MoveLibrary/FloorQueryUtils.h"
@@ -16,6 +19,7 @@
 #include "Movement/SWMoverWalkingMode.h"
 #include "Movement/SWMoverSwimmingMode.h"
 #include "Movement/SWMoverMontageRootMove.h"
+#include "Movement/SWPlayerLocomotion.h"
 #include "MoverDataModelTypes.h"
 #include "SWCharacterMovementComponent.h"
 #include "SwimmingComponent.h"
@@ -104,6 +108,46 @@ void ABasePlayer::SetMoverRollMontage(UAnimMontage* Montage, const FVector& Dire
 	MoverRollMontage = Montage;
 	MoverRollDirection = Direction.GetSafeNormal2D(UE_SMALL_NUMBER, FVector::ForwardVector);
 	MoverRollMontageInstanceId = INDEX_NONE;
+}
+
+FVector ABasePlayer::ResolveMoverRollDirection(bool* bOutHasInput) const
+{
+	FVector2D Axes = FVector2D::ZeroVector;
+	if (!IsMoveInputIgnored())
+	{
+		if (!MoverMoveAxes.ContainsNaN() && MoverMoveAxes.SizeSquared() > 0.01f)
+		{
+			Axes = MoverMoveAxes;
+		}
+		else if (AnimStateComponent && !AnimStateComponent->CachedMoveInput.ContainsNaN()
+			&& AnimStateComponent->CachedMoveInput.SizeSquared() > 0.01f)
+		{
+			Axes = AnimStateComponent->CachedMoveInput;
+		}
+		else if (MoveAction)
+		{
+			if (const auto* PC = Cast<APlayerController>(GetController()))
+			{
+				if (const auto* EnhancedInput = Cast<UEnhancedPlayerInput>(PC->PlayerInput))
+				{
+					const FVector2D LiveAxes = EnhancedInput->GetActionValue(MoveAction).Get<FVector2D>();
+					if (!LiveAxes.ContainsNaN() && LiveAxes.SizeSquared() > 0.01f)
+					{
+						Axes = LiveAxes;
+					}
+				}
+			}
+		}
+	}
+
+	const FRotator ControlRot = GetController() ? GetController()->GetControlRotation() : GetActorRotation();
+	bool bHasInput = false;
+	const FVector Direction = SWPlayerLocomotion::ResolveDirectionalMoveWorld(ControlRot, Axes, GetActorRotation(), bHasInput);
+	if (bOutHasInput)
+	{
+		*bOutHasInput = bHasInput;
+	}
+	return Direction;
 }
 
 bool ABasePlayer::GetMoverRollFacing(FRotator& OutFacing) const

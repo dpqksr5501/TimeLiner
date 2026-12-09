@@ -1,6 +1,6 @@
 # 플레이어 카메라 장애물 정책
 
-> 현재 기본 플레이어 카메라는 사용자 요청에 따라 자동 충돌 당김을 끄고 수동 휠 줌으로 전환했다. 아래 내용은 충돌 회피를 명시적으로 켤 때 사용하는 선택 기능과 이전 검증 기록이다. 현재 기본 동작은 `Player_Manual_Camera_Zoom.md`를 따른다.
+> 현재 기본 플레이어 카메라는 수동 휠 줌(`bDoCollisionTest = false`)을 기본으로 사용하되, `USWCameraSpringArmComponent::bPreventHullAndTerrainClipping = true`를 통해 구조적 선박 갑판·선체(`ShipDeck`, `CameraObstacleMesh`, `SW.Camera.Block`) 및 정적 지형(`ECC_WorldStatic`) 관통만 방지하도록 갱신되었다. 아래 내용은 전체 장애물 회피(`bDoCollisionTest = true`)를 명시적으로 켤 때 사용하는 선택 기능과 이전 검증 기록이다. 현재 기본 동작은 `Player_Manual_Camera_Zoom.md`를 따른다.
 
 ## 목적과 적용 범위
 

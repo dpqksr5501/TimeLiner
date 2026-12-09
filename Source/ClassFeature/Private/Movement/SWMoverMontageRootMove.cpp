@@ -2,6 +2,7 @@
 
 #include "BaseGameplayTags.h"
 #include "MoverSimulationTypes.h"
+#include "Movement/SWPlayerLocomotion.h"
 #include "SWCharacterMovementComponent.h"
 
 bool FSWMoverMontageRootMove::GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep,
@@ -20,9 +21,8 @@ bool FSWMoverMontageRootMove::GenerateMove(const FMoverTickStartData& StartState
 		const double StepSeconds = TimeStep.StepMs * 0.001;
 		if (SyncState && StepSeconds > UE_SMALL_NUMBER)
 		{
-			const double FacingDelta = FMath::FindDeltaAngleDegrees(
-				SyncState->GetOrientation_WorldSpace().Yaw, TranslationDirection.Rotation().Yaw);
-			Proposed.AngularVelocityDegrees.Z = FacingDelta / StepSeconds;
+			Proposed.AngularVelocityDegrees.Z = SWPlayerLocomotion::ComputeRollTurnYawRate(
+				SyncState->GetOrientation_WorldSpace().Yaw, TranslationDirection.Rotation().Yaw, StepSeconds);
 		}
 	}
 	return true;

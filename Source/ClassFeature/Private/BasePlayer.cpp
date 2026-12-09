@@ -2,6 +2,7 @@
 
 
 #include "BasePlayer.h"
+#include "ShipBoardingPoint.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "DefaultMovementSet/CharacterMoverComponent.h"
 #include "Movement/SWPlayerLocomotion.h"
@@ -155,6 +156,10 @@ ABasePlayer::ABasePlayer(const FObjectInitializer& ObjectInitializer)
 	// 아이템 포인터 초기화
 	EquippedItem = nullptr;
 	CameraBoom->bDoCollisionTest = false;
+	if (USWCameraSpringArmComponent* SWCameraBoom = Cast<USWCameraSpringArmComponent>(CameraBoom.Get()))
+	{
+		SWCameraBoom->bPreventHullAndTerrainClipping = true;
+	}
 	CameraBoom->ProbeSize = 12.0f;
 	CameraBoom->ProbeChannel = ECC_Camera;
 
@@ -2208,7 +2213,8 @@ void ABasePlayer::OnAbilityInputPressed(FGameplayTag InputTag)
 			if (Distance >= Closest) continue;
 			Closest = Distance;
 			const FGameplayTag Tag = Target->GetInteractionTag();
-			bPriorityInteraction = Tag == Interaction_ShipBoard || Tag == Interaction_Craft
+			bPriorityInteraction = Hit.GetActor()->IsA<AShipBoardingPoint>()
+				|| Tag == Interaction_ShipBoard || Tag == Interaction_Craft
 				|| Tag == FGameplayTag::RequestGameplayTag(TEXT("Interaction.Ship.Anchor"), false);
 		}
 	}
@@ -2239,11 +2245,11 @@ void ABasePlayer::OnAbilityInputPressed(FGameplayTag InputTag)
 	if (auto* InputASC = Cast<UWeaponInputAbilitySystemComponent>(CachedAbilitySystemComponent.Get()))
 	{
 		FGameplayEventData RollActivation;
-		if (LocomotionMover && IsLocallyControlled())
+		if (LocomotionMover && IsLocallyControlled() && InputTag.MatchesTag(Key_Default_C))
 		{
-			// Server and prediction use the same character heading at the instant of activation.
+			// Server and prediction use the same input-resolved heading at the instant of activation.
 			RollActivation.EventTag = GameplayAbility_Player_Roll;
-			RollActivation.EventMagnitude = GetActorRotation().Yaw;
+			RollActivation.EventMagnitude = ResolveMoverRollDirection().Rotation().Yaw;
 		}
 		InputASC->InputTagPressed(InputTag, RollActivation.EventTag.IsValid() ? &RollActivation : nullptr);
 	}
@@ -2593,6 +2599,34 @@ bool ABasePlayer::PerformInteractTrace(TArray<FHitResult>& OutHitResults) const
 		FCollisionShape::MakeSphere(InteractTraceRadius),
 		QueryParams
 	);
+
+	if (SwimmingComponent && SwimmingComponent->IsCustomSwimming()
+		&& !OutHitResults.ContainsByPredicate([](const FHitResult& Hit)
+		{
+			return Cast<IInteractable>(Hit.GetComponent()) != nullptr;
+		}))
+	{
+		// Search only for authored boarding points on this wider vertical sweep.
+		// Treat responses as overlaps so an unrelated hull part cannot stop the search.
+		TArray<FHitResult> SeaBoardingHits;
+		const FCollisionResponseParams OverlapResponses{FCollisionResponseContainer(ECR_Overlap)};
+		const FVector Forward = GetActorForwardVector().GetSafeNormal2D();
+		GetWorld()->SweepMultiByChannel(SeaBoardingHits, StartLoc,
+			StartLoc + Forward * InteractTraceDistance, FQuat::Identity, ECC_Interactable,
+			FCollisionShape::MakeCapsule(InteractTraceRadius,
+				AShipBoardingPoint::SeaBoardingVerticalReach + GetInteractionReach()),
+			QueryParams, OverlapResponses);
+
+		for (const FHitResult& Hit : SeaBoardingHits)
+		{
+			const AShipBoardingPoint* Point = Cast<AShipBoardingPoint>(Hit.GetActor());
+			if (Point && Point->IsWithinSeaBoardingReach(Hit.GetComponent(), StartLoc, GetInteractionReach()))
+			{
+				OutHitResults.Add(Hit);
+				bHit = true;
+			}
+		}
+	}
 
 #if ENABLE_DRAW_DEBUG
 	if (bDrawInteractionTrace && IsLocallyControlled())

@@ -3,6 +3,7 @@
 #include "AbilitySystemGlobals.h"
 #include "Animation/AnimInstance.h"
 #include "BaseGameplayTags.h"
+#include "BasePlayer.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Dom/JsonObject.h"
 #include "Engine/World.h"
@@ -13,6 +14,9 @@
 #include "Ship.h"
 #include "SwimmingComponent.h"
 #include "TimerManager.h"
+#include "GameFramework/PlayerController.h"
+#include "InputKeyEventArgs.h"
+#include "InputCoreTypes.h"
 
 bool USWShipBoardingValidationLibrary::QueueHelmValidationAction(ACharacter* Character, AShip* Ship, bool bBoard)
 {
@@ -76,10 +80,29 @@ bool USWShipBoardingValidationLibrary::QueueRelocate(ACharacter* Character, FVec
 	    FTimerDelegate::CreateLambda([Pawn = TWeakObjectPtr<ACharacter>(Character), Location] {
 		    if (!Pawn.IsValid())
 			    return;
+		    if (ABasePlayer* Player = Cast<ABasePlayer>(Pawn.Get()); Player && Player->UsesMoverMounts())
+		    {
+			    Player->QueueMountedMove(nullptr, nullptr, nullptr, FTransform(Pawn->GetActorRotation(), Location));
+			    return;
+		    }
 		    Pawn->GetCharacterMovement()->StopMovementImmediately();
 		    Pawn->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
 		    Pawn->TeleportTo(Location, Pawn->GetActorRotation(), false, true);
 	    }));
+	return true;
+}
+
+bool USWShipBoardingValidationLibrary::SendLocalPIEKey(APlayerController* Controller, FName KeyName, bool bPressed)
+{
+	const FKey Key(KeyName);
+	if (!IsValid(Controller) || !Controller->IsLocalController() || !Controller->GetWorld()
+		|| Controller->GetWorld()->WorldType != EWorldType::PIE || !Key.IsValid())
+	{
+		return false;
+	}
+
+	Controller->InputKey(FInputKeyEventArgs::CreateSimulated(
+		Key, bPressed ? IE_Pressed : IE_Released, bPressed ? 1.0f : 0.0f, 0));
 	return true;
 }
 

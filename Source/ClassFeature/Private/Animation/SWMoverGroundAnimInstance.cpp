@@ -1,4 +1,5 @@
 #include "Animation/SWMoverGroundAnimInstance.h"
+#include "BasePlayer.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include "Animation/AnimClassInterface.h"
@@ -225,6 +226,7 @@ void USWMoverGroundAnimInstance::NativeInitializeAnimation()
 	bMovingTakeoff = false;
 	bUsingJumpSequence = false;
 	bFullBodyMontageOwnsPose = false;
+	bRollMontageOwnsFacing = false;
 	bRequestedGroundPivot = false;
 	CurrentGait = ESWPlayerGait::Run;
 	LastTravelGait = ESWPlayerGait::Run;
@@ -282,7 +284,8 @@ void USWMoverGroundAnimInstance::RefreshCmcRuntimeSettings()
 	static const IConsoleVariable* const FootPlacementEnabled = Console.FindConsoleVariable(TEXT("a.AnimNode.FootPlacement.Enable"));
 	static const IConsoleVariable* const FootPlacementDebug = Console.FindConsoleVariable(TEXT("a.AnimNode.FootPlacement.Debug"));
 
-	WriteBool(CmcRuntimeSettings, this, OffsetRootBoneEnabledField, OffsetRoot && OffsetRoot->GetBool());
+	WriteBool(CmcRuntimeSettings, this, OffsetRootBoneEnabledField,
+		OffsetRoot && OffsetRoot->GetBool() && !bRollMontageOwnsFacing);
 	WriteInt(CmcRuntimeSettings, this, MMDatabaseLODField, DatabaseLOD ? DatabaseLOD->GetInt() : 0);
 	WriteNumber(CmcRuntimeSettings, this, OffsetRootTranslationRadiusField, TranslationRadius ? TranslationRadius->GetFloat() : 0.f);
 	WriteBool(CmcRuntimeSettings, this, UseThreadSafeUpdateAnimationField, ThreadSafeUpdate && ThreadSafeUpdate->GetBool());
@@ -305,6 +308,10 @@ void USWMoverGroundAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SW_MoverNativeAnimUpdate);
 	Super::NativeUpdateAnimation(DeltaSeconds);
+	bFullBodyMontageOwnsPose = GetSlotMontageGlobalWeight(TEXT("DefaultSlot")) > 0.05f;
+	FRotator UnusedRollFacing;
+	const ABasePlayer* RollOwner = Cast<ABasePlayer>(TryGetPawnOwner());
+	bRollMontageOwnsFacing = RollOwner && RollOwner->GetMoverRollFacing(UnusedRollFacing);
 	if (bUseNativeLocomotionGraphState)
 	{
 		RefreshCmcRuntimeSettings();
@@ -391,7 +398,6 @@ void USWMoverGroundAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	ActorRotation = CurrentFacing;
 	MeshRotation = GetSkelMeshComponent()->GetRelativeRotation().Quaternion();
 	bGrounded = bOnGround;
-	bFullBodyMontageOwnsPose = GetSlotMontageGlobalWeight(TEXT("DefaultSlot")) > 0.05f;
 	PendingMovingTurnYaw = 0.f;
 	// A continuous camera-relative sweep keeps the loop and its Steering.
 	// An authored 90-degree turn requires a discrete change in move intent and
@@ -698,7 +704,13 @@ void USWMoverGroundAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 		const FTransform Transform = Base->GetSocketTransform(Bone);
 		if (Base == PreviousMovementBase.Get() && Bone == PreviousMovementBaseBone)
 		{
-			BaseDelta = PreviousBaseTransform.Inverse() * Transform;
+			// Foot placement expects the displacement at the pawn, not the
+			// translation term of a rotation about the world origin.
+			const FVector PawnLocation = Pawn->GetActorLocation();
+			const FVector PreviousPawnLocation = PreviousBaseTransform.TransformPosition(
+				Transform.InverseTransformPosition(PawnLocation));
+			const FQuat RotationDelta = Transform.GetRotation() * PreviousBaseTransform.GetRotation().Inverse();
+			BaseDelta = FTransform(RotationDelta, PawnLocation - PreviousPawnLocation);
 		}
 		PreviousBaseTransform = Transform;
 		PreviousMovementBase = Base;

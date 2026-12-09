@@ -238,6 +238,7 @@ private:
 	uint32 DiagnosticLastSequence = 0;
 	bool bAdapterReady = false;
 	bool bEventsReady = false;
+	bool bPendingWeatherEvents = false;
 	bool bGenerationFailed = false;
 	bool bInitialWindowPublished = false;
 	bool bHasVisualFrame = false;

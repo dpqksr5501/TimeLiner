@@ -22,6 +22,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CameraCollision|Policy")
 	bool bIgnoreCharacters = true;
 
+	/** Even when full camera collision retraction is disabled, prevent clipping through
+	 * structural ship decks/hulls and static world geometry. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CameraCollision|Policy")
+	bool bPreventHullAndTerrainClipping = false;
+
 	/** Additional sweeps per update, only after the native sweep hits something.
 	 * Exhaustion keeps the last obstacle blocking, rather than revealing geometry behind it. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CameraCollision|Policy", meta = (ClampMin = "1", ClampMax = "32"))

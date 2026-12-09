@@ -153,6 +153,7 @@ public:
 	void SetMoverHitReactionMontage(UAnimMontage* Montage);
 	void SetMoverRollMontage(UAnimMontage* Montage, const FVector& Direction);
 	bool GetMoverRollFacing(FRotator& OutFacing) const;
+	FVector ResolveMoverRollDirection(bool* bOutHasInput = nullptr) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Locomotion|TurnInPlace")
 	void ApplyCombatTurnInPlaceRotation(float DeltaTime);

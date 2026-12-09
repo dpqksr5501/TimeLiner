@@ -155,11 +155,13 @@ FRollIntent UGA_PlayerRoll::BuildRollIntent() const
 	const FVector2D MoveInput = AnimState ? AnimState->CachedMoveInput : FVector2D::ZeroVector;
 	if (Player && Player->GetLocomotionMover())
 	{
-		Intent.bHasMovementInput = MoveInput.SizeSquared() > 0.01f;
-		Intent.InputMagnitude = FMath::Clamp(MoveInput.Size(), 0.0, 1.0);
+		bool bHasRollDirInput = false;
+		const FVector RollDirection = Player->ResolveMoverRollDirection(&bHasRollDirInput);
+		Intent.bHasMovementInput = bHasRollDirInput;
+		Intent.InputMagnitude = bHasRollDirInput ? FMath::Clamp(MoveInput.Size(), 0.0, 1.0) : 0.0f;
 		Intent.InitialVelocity = Player->GetVelocity();
 		Intent.InitialVelocity.Z = 0.;
-		AssignRollDirection(Intent, *Player, FRotator(0., Player->GetActorRotation().Yaw, 0.).Vector());
+		AssignRollDirection(Intent, *Player, RollDirection);
 		return Intent;
 	}
 
@@ -239,19 +241,24 @@ bool UGA_PlayerRoll::StartRollExecution(const FRollIntent& RollIntent)
 		return false;
 	}
 
+	bool bUseMoverSmoothTurn = false;
 	if (bRotateToIntent)
 	{
 		if (ABasePlayer* BasePlayer = Cast<ABasePlayer>(Character))
 		{
 			BasePlayer->bUseControllerRotationYaw = false;
 			BasePlayer->bIsDodging = true;
+			bUseMoverSmoothTurn = BasePlayer->GetLocomotionMover() != nullptr;
 		}
 		if (UCharacterMovementComponent* CMC = Character->GetCharacterMovement())
 		{
 			CMC->bUseControllerDesiredRotation = false;
 			CMC->bOrientRotationToMovement = false;
 		}
-		Character->SetActorRotation(RollIntent.RequestedFacingRotation);
+		if (!bUseMoverSmoothTurn)
+		{
+			Character->SetActorRotation(RollIntent.RequestedFacingRotation);
+		}
 	}
 
 	RollMontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
