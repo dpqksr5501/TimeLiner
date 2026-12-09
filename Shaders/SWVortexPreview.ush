@@ -1,0 +1,48 @@
+#ifndef SW_VORTEX_PREVIEW_USH
+#define SW_VORTEX_PREVIEW_USH
+
+float SW_ComputeVortexPreviewMask(
+    float3 WorldPosition,
+    float4 CenterRadius,
+    float Enabled,
+    float EdgeFeather)
+{
+    [branch]
+    if (Enabled < 0.5)
+    {
+        return 0.0;
+    }
+
+    const float Radius = max(CenterRadius.w, 1.0);
+    const float Feather = clamp(EdgeFeather, 0.0, Radius);
+    const float InnerRadius = max(Radius - Feather, 0.0);
+    const float DistanceSquared = dot(
+        WorldPosition.xy - CenterRadius.xy,
+        WorldPosition.xy - CenterRadius.xy);
+    if (Feather <= 0.0)
+    {
+        return DistanceSquared < Radius * Radius ? 1.0 : 0.0;
+    }
+    return 1.0 - smoothstep(
+        InnerRadius * InnerRadius,
+        Radius * Radius,
+        DistanceSquared);
+}
+
+void SW_ApplyWaterSkillOverlay(
+    float3 WorldPosition,
+    float4 CenterRadius,
+    float4 Color,
+    float3 PreviewTint,
+    float EdgeFeather,
+    inout float4 Result)
+{
+    const float Mask = SW_ComputeVortexPreviewMask(WorldPosition, CenterRadius, 1.0, EdgeFeather);
+    [branch]
+    if (Mask > 0.0)
+    {
+        Result = float4(lerp(PreviewTint, Color.rgb, saturate(Color.a)), Mask);
+    }
+}
+
+#endif

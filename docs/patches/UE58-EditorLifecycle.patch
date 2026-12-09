@@ -1,0 +1,170 @@
+--- a/Engine/Source/Runtime/Slate/Private/Framework/Notifications/SlateAsyncTaskNotificationImpl.h
++++ b/Engine/Source/Runtime/Slate/Private/Framework/Notifications/SlateAsyncTaskNotificationImpl.h
+@@ -60,7 +60,7 @@
+ 	void DestroyNotification();
+ 
+ 	/* Static function to update the notification from the main thread */
+-	static bool UpdateNotificationDeferred(float InDeltaTime, TWeakPtr<FSlateAsyncTaskNotificationImpl> WeakThis, TSharedPtr<SNotificationItem> OwningNotification, FText TitleText, FText ProgressText, FText PromptText, FSimpleDelegate Hyperlink, FText HyperlinkText);
++	static bool UpdateNotificationDeferred(float InDeltaTime, TWeakPtr<FSlateAsyncTaskNotificationImpl> WeakThis, TWeakPtr<SNotificationItem> WeakNotification, FText TitleText, FText ProgressText, FText PromptText, FSimpleDelegate Hyperlink, FText HyperlinkText);
+ 
+ private:
+ 
+--- a/Engine/Source/Runtime/Slate/Private/Framework/Notifications/SlateAsyncTaskNotificationImpl.cpp
++++ b/Engine/Source/Runtime/Slate/Private/Framework/Notifications/SlateAsyncTaskNotificationImpl.cpp
+@@ -1,6 +1,7 @@
+ // Copyright Epic Games, Inc. All Rights Reserved.
+ 
+ #include "Framework/Notifications/SlateAsyncTaskNotificationImpl.h"
+ 
++#include "CoreGlobals.h"
+ #include "Widgets/Notifications/INotificationWidget.h"
+ #include "Framework/Notifications/NotificationManager.h"
+@@ -263,7 +264,7 @@
+ {
+ 	FCoreAsyncTaskNotificationImpl::UpdateNotification();
+ 	
+-	if (!NotificationConfig.bIsHeadless)
++	if (!NotificationConfig.bIsHeadless && !IsEngineExitRequested())
+ 	{
+ 		// Update the notification UI
+ 		if (OwningNotification)
+@@ -271,14 +272,14 @@
+ 			if (bInitializedNotification)
+ 			{
+ 				// Slate requires the notification to be updated from the game thread, so we add a one frame ticker for it using the values captured from whichever thread is calling UpdateNotification
+-				// Note: We also capture OwningNotification as transitioning to a success/fail state can reset this->OwningNotification before UpdateNotificationDeferred runs, which would cause the deferred update to fail if using this->OwningNotification
+-				FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateStatic(&FSlateAsyncTaskNotificationImpl::UpdateNotificationDeferred, AsWeak(), OwningNotification, TitleText, ProgressText, PromptText, Hyperlink, HyperlinkText));
++				// The notification list owns the widget. A deferred update must not extend its lifetime into engine shutdown.
++				FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateStatic(&FSlateAsyncTaskNotificationImpl::UpdateNotificationDeferred, AsWeak(), TWeakPtr<SNotificationItem>(OwningNotification), TitleText, ProgressText, PromptText, Hyperlink, HyperlinkText));
+ 			}
+ 			else
+ 			{
+ 				// This is the UpdateNotification call made during Initialize
+ 				// We're on the game thread here so can push the initial state directly into the notification
+-				FSlateAsyncTaskNotificationImpl::UpdateNotificationDeferred(0.0f, AsWeak(), OwningNotification, TitleText, ProgressText, PromptText, Hyperlink, HyperlinkText);
++				FSlateAsyncTaskNotificationImpl::UpdateNotificationDeferred(0.0f, AsWeak(), TWeakPtr<SNotificationItem>(OwningNotification), TitleText, ProgressText, PromptText, Hyperlink, HyperlinkText);
+ 			}
+ 		}
+ 
+@@ -287,11 +287,14 @@
+ 	}
+ }
+ 
+-bool FSlateAsyncTaskNotificationImpl::UpdateNotificationDeferred(float InDeltaTime, TWeakPtr<FSlateAsyncTaskNotificationImpl> WeakThis, TSharedPtr<SNotificationItem> OwningNotification, FText TitleText, FText ProgressText, FText PromptText, FSimpleDelegate Hyperlink, FText HyperlinkText)
+-{
+-	OwningNotification->SetText(TitleText);
+-	OwningNotification->SetSubText(ProgressText);
+-	OwningNotification->SetHyperlink(Hyperlink, HyperlinkText);
++bool FSlateAsyncTaskNotificationImpl::UpdateNotificationDeferred(float InDeltaTime, TWeakPtr<FSlateAsyncTaskNotificationImpl> WeakThis, TWeakPtr<SNotificationItem> WeakNotification, FText TitleText, FText ProgressText, FText PromptText, FSimpleDelegate Hyperlink, FText HyperlinkText)
++{
++	if (TSharedPtr<SNotificationItem> Notification = WeakNotification.Pin())
++	{
++		Notification->SetText(TitleText);
++		Notification->SetSubText(ProgressText);
++		Notification->SetHyperlink(Hyperlink, HyperlinkText);
++	}
+ 
+ 	if (TSharedPtr<FSlateAsyncTaskNotificationImpl> This = WeakThis.Pin())
+ 	{
+--- a/Engine/Source/Runtime/Engine/Private/Components/ChildActorComponent.cpp
++++ b/Engine/Source/Runtime/Engine/Private/Components/ChildActorComponent.cpp
+@@ -703,8 +703,9 @@
+ 	if (Actor && (Actor->HasAuthority() || !IsChildActorReplicated()) && !IsLevelBeingRemoved())
+ 	{
+ 		UWorld* World = Actor->GetWorld();
+-		// World may be nullptr during shutdown
+-		if (World != nullptr)
++		// Replicated startup actors get their identity from the server. A dying client copy
++		// will not be recreated locally, so do not give it a new name on that client.
++		if (World && !(World->GetNetMode() == NM_Client && IsChildActorReplicated() && Actor->IsNetStartupActor()))
+ 		{
+ 			UClass* ChildClass = Actor->GetClass();
+ 
+--- /dev/null
++++ b/Engine/Source/Runtime/Core/Tests/ScopedInvariantTestCulture.h
+@@ -0,0 +1,35 @@
++// Test fixture for assertions against canonical text and number formats.
++
++#pragma once
++
++#include "Internationalization/Culture.h"
++#include "Internationalization/Internationalization.h"
++
++class FScopedInvariantTestCulture
++{
++public:
++	FScopedInvariantTestCulture()
++		: Internationalization(FInternationalization::Get())
++		, PreviousLanguage(Internationalization.GetCurrentLanguage())
++		, PreviousLocale(Internationalization.GetCurrentLocale())
++		, bActive(Internationalization.SetCurrentLanguageAndLocale(Internationalization.GetInvariantCulture()->GetName()))
++	{
++	}
++
++	~FScopedInvariantTestCulture()
++	{
++		Internationalization.SetCurrentLanguage(PreviousLanguage->GetName());
++		Internationalization.SetCurrentLocale(PreviousLocale->GetName());
++	}
++
++	FScopedInvariantTestCulture(const FScopedInvariantTestCulture&) = delete;
++	FScopedInvariantTestCulture& operator=(const FScopedInvariantTestCulture&) = delete;
++
++	bool IsActive() const { return bActive; }
++
++private:
++	FInternationalization& Internationalization;
++	FCultureRef PreviousLanguage;
++	FCultureRef PreviousLocale;
++	bool bActive;
++};
+--- a/Engine/Source/Runtime/Core/Tests/Experimental/UnifiedError/UnifiedErrorTests.cpp
++++ b/Engine/Source/Runtime/Core/Tests/Experimental/UnifiedError/UnifiedErrorTests.cpp
+@@ -9,6 +9,7 @@
+ #include "Serialization/CompactBinary.h"
+ #include "Serialization/CompactBinarySerialization.h"
+ #include "Tests/TestHarnessAdapter.h"
++#include "../../ScopedInvariantTestCulture.h"
+ 
+ enum class ETestErrorCodes
+ {
+@@ -478,6 +479,9 @@
+ 
+ TEST_CASE_NAMED(FUnifiedErrorTest_CreateErrorMessage, "System::Core::Experimental::UnifiedError::CreateErrorMessage", "[Core][SmokeFilter]")
+ {
++	const FScopedInvariantTestCulture Culture;
++	REQUIRE(Culture.IsActive());
++
+ 	using UE::UnifiedError::FError;
+ 
+ 	FError Empty = UE::UnifiedErrorTest::Empty();
+@@ -511,6 +515,9 @@
+ 
+ TEST_CASE_NAMED(FUnifiedErrorTest_CreateErrorMessageWithContext, "System::Core::Experimental::UnifiedError::CreateErrorMessageWithContext", "[Core][SmokeFilter]")
+ {
++	const FScopedInvariantTestCulture Culture;
++	REQUIRE(Culture.IsActive());
++
+ 	using UE::UnifiedError::FError;
+ 
+ 	// Without context — should not include pushed context details
+--- a/Engine/Source/Runtime/Core/Tests/Logging/StructuredLogFormatTest.cpp
++++ b/Engine/Source/Runtime/Core/Tests/Logging/StructuredLogFormatTest.cpp
+@@ -12,6 +12,7 @@
+ #include "Misc/StringBuilder.h"
+ #include "Serialization/CompactBinaryWriter.h"
+ #include "Tests/TestHarnessAdapter.h"
++#include "../ScopedInvariantTestCulture.h"
+ 
+ #define LOCTEXT_NAMESPACE "StructuredLogFormatTest"
+ 
+@@ -20,6 +21,9 @@
+ 
+ TEST_CASE_NAMED(FStructuredLogFormatTest, "Core::Logging::StructuredLogFormat", "[Core][SmokeFilter]")
+ {
++	const FScopedInvariantTestCulture Culture;
++	REQUIRE(Culture.IsActive());
++
+ 	const uint8 Binary[16] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 };
+ 	const FIoHash ObjectAttachment = FIoHash::HashBuffer(MakeMemoryView(ANSITEXTVIEW("ObjectAttachment")));
+ 	const FIoHash BinaryAttachment = FIoHash::HashBuffer(MakeMemoryView(ANSITEXTVIEW("BinaryAttachment")));
