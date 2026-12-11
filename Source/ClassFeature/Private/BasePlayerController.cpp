@@ -1,4 +1,4 @@
-// Fill out your copyright notice in the Description page of Project Settings.
+﻿// Fill out your copyright notice in the Description page of Project Settings.
 
 
 #include "BasePlayerController.h"
@@ -565,9 +565,24 @@ void ABasePlayerController::OnUIInputPressed(FGameplayTag InputTag)
 	}
 
 	if (InputTag.MatchesTagExact(Key_UI_I))
-	{		
+	{
 		ToggleStatus();
 	}
+}
+
+void ABasePlayerController::PawnLeavingGame()
+{
+	if (AShip* Ship = Cast<AShip>(GetPawn()))
+	{
+		// Release the shared ship before the engine destroys this connection's pawn.
+		Ship->ForceDisembark();
+		if (GetPawn() == Ship)
+		{
+			UnPossess();
+		}
+	}
+
+	Super::PawnLeavingGame();
 }
 
 void ABasePlayerController::OnPossess(APawn* InPawn)

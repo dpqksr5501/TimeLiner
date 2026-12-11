@@ -1,4 +1,4 @@
-// Fill out your copyright notice in the Description page of Project Settings.
+﻿// Fill out your copyright notice in the Description page of Project Settings.
 
 #pragma once
 
@@ -19,7 +19,7 @@
 #include "BasePlayerController.generated.h"
 
 /**
- * 
+ *
  */
 
 class ABasePlayer;
@@ -123,7 +123,7 @@ private:
 	UFUNCTION(Client, Reliable)
 	void ClientEnemyShipDebugTeleportResult(const FString& Message);
 	double NextEnemyShipDebugTeleportTime = 0.0;
-	
+
 #if WITH_DEV_AUTOMATION_TESTS
 	friend class FPlayerDeathCameraTest;
 #endif
@@ -247,8 +247,9 @@ public:
 
 	/*--- 네트워크 초기화 ---*/
 	virtual void OnPossess(APawn* InPawn) override;
+	virtual void PawnLeavingGame() override;
 	virtual void OnRep_Pawn() override;
-	
+
 	/*--- UI Input ---*/
 protected:
 	UPROPERTY(EditAnywhere, Category = "Input")
@@ -398,5 +399,5 @@ protected:
 	void NotifyStorageRevealState(AStorageChest* StorageChest);
 	int32 FindNextUnrevealedStorageSlot(AStorageChest* StorageChest) const;
 	float GetStorageSlotSearchTime(AStorageChest* StorageChest, int32 SlotIndex) const;
-	
+
 };
