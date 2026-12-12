@@ -15,7 +15,7 @@
 
 ## 검증
 
-실행 결과는 [검증 보고서](validation/ShipAI_Corpse_Integration_20261031.json)에 저장한다. 원시 로그·프레임 자료·최신 BP/ABP 변경 전 사본은 `Saved/ShipAICorpseIntegration`에 있다.
+실행 결과는 [검증 보고서](../../validation/ShipAI_Corpse_Integration_20261031.json)에 저장한다. 원시 로그·프레임 자료·최신 BP/ABP 변경 전 사본은 `Saved/ShipAICorpseIntegration`에 있다.
 
 - 직접 UnrealBuildTool 빌드 성공. 기존 경고는 있으나 컴파일 오류 없음.
 - 사망 모션 중 갑판 이동, 시체 전환·표시·reset, 카메라, 부활 소유권, 적 사망, 발 배치·점프·정지·활·대포 회귀 23개 통과.
@@ -55,8 +55,8 @@ Development Editor 빌드 후 `/Game/Developers/PlayerRagdoll/L_PlayerRagdollTes
 
 ShipAI 병합 프로젝트의 실제 UE 캡처:
 
-![남성 시체](images/PlayerRagdollPoseFix/ShipAI_Man_idle_settled_angled.png)
+![남성 시체](../../images/PlayerRagdollPoseFix/ShipAI_Man_idle_settled_angled.png)
 
-![여성 시체](images/PlayerRagdollPoseFix/ShipAI_Woman_idle_settled_angled.png)
+![여성 시체](../../images/PlayerRagdollPoseFix/ShipAI_Woman_idle_settled_angled.png)
 
 충격 순간의 관절 제한 초과, 옷·피부·머리카락·가방 관통은 완전 제거 결과가 아니다. 다수 시체 성능, dedicated server, 물속/침몰, 패키징/cook, 모든 LOD·모프·커스텀 재질 데이터의 전 조합은 이번 검증 범위 밖이다.

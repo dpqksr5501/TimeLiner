@@ -4,7 +4,7 @@
 
 ## 적용 결과
 
-`C:\Users\I\Desktop\SKM_Player_Woman.FBX`는 보존하고 [별도 제작본](../SourceArt/Characters/ChWoman/README.md)을 만들었다. 실제 프로젝트 `/Game/Characters/Mannequins/Meshes/SKM_Quinn_Simple`을 UE 5.7.4에서 export해 기준으로 사용했다. 단순 이름 변경이 아니라 본 계층·축·실제 기본 A포즈를 맞추고 LBS 표면을 bake/rebind했다. 체형·관절 길이·신발의 세계 방향은 보존했다.
+`C:\Users\I\Desktop\SKM_Player_Woman.FBX`는 보존하고 [별도 제작본](../../../SourceArt/Characters/ChWoman/README.md)을 만들었다. 실제 프로젝트 `/Game/Characters/Mannequins/Meshes/SKM_Quinn_Simple`을 UE 5.7.4에서 export해 기준으로 사용했다. 단순 이름 변경이 아니라 본 계층·축·실제 기본 A포즈를 맞추고 LBS 표면을 bake/rebind했다. 체형·관절 길이·신발의 세계 방향은 보존했다.
 
 | 역할 | 최종 에셋 |
 | --- | --- |
@@ -71,7 +71,7 @@ production `BP_BasePlayerController`로 저장된 여성 BP를 스폰했다. 런
 
 원본에는 면적 0인 면이나 zero normal vertex가 없었지만 UE MikkTSpace가 zero-length normal 로그를 남겼다. Legacy importer의 bind pose 재구성 경고도 포함해 무경고 import라고 주장하지 않는다. 실제 왕복 geometry/transform, 렌더와 플레이를 별도로 검증했다.
 
-원시 자료는 `Saved/ChWomanRigValidation`, 제작 검사는 `SourceArt/Characters/ChWoman/Work`, [최종 요약 JSON](validation/ChWoman_Runtime_20261031.json)에 있다.
+원시 자료는 `Saved/ChWomanRigValidation`, 제작 검사는 `SourceArt/Characters/ChWoman/Work`, [최종 요약 JSON](../../validation/ChWoman_Runtime_20261031.json)에 있다.
 
 ## 미검증 범위와 복원
 

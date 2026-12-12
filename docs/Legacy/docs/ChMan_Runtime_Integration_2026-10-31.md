@@ -52,7 +52,7 @@
 
 관찰 기준은 deform bone의 프레임 간 local 회전 75° 초과를 이상 후보로 기록하는 것이다. 30 FPS 빠른 점프 전환에서 손가락 component 회전은 약 85°까지 관측됐지만 local 회전은 약 71° 이하였고, 60/120 FPS의 최대 local 회전은 약 38°/18°로 감소했다. 모든 빠른 움직임이 결함이라는 의미도, 모든 모션에서 절대 튐이 없다는 보장도 아니다.
 
-기존 네이티브 자동화 14개(Foot Placement 2, Jump Air 7, Stop 1, Cannon graph 1, Player Bow 3)를 실행했다. 최종 요약은 [검증 JSON](validation/ChMan_Runtime_20261031.json)을 참조한다. raw transform과 로그는 `Saved/ChManRigValidation`에 있다. `Review/PIE_*` 이미지는 실제 평가된 본 포즈를 Blender에서 렌더한 비교 자료이며 게임 화면 캡처는 아니다.
+기존 네이티브 자동화 14개(Foot Placement 2, Jump Air 7, Stop 1, Cannon graph 1, Player Bow 3)를 실행했다. 최종 요약은 [검증 JSON](../../validation/ChMan_Runtime_20261031.json)을 참조한다. raw transform과 로그는 `Saved/ChManRigValidation`에 있다. `Review/PIE_*` 이미지는 실제 평가된 본 포즈를 Blender에서 렌더한 비교 자료이며 게임 화면 캡처는 아니다.
 
 ## 남은 검증과 복원
 

@@ -219,7 +219,7 @@
   1. `BP_PlayerShip_Kelvin` 1척 존재 확인
   2. `BP_LevelEntryPoint` 3개 역할(`Host`, `Guest`, `Ship`) 중복/누락 없음 확인
   3. 모든 영속 액터의 고유 `SWRoomStableId` 태그 할당 및 맵 저장
-- *(전용 서버 패키지 갱신이 필요한 경우)* `Scripts/BuildServer.bat` 사용법은 [Scripts/SERVER_BUILD.md](../Scripts/SERVER_BUILD.md)를 참고한다.
+- *(전용 서버 패키지 갱신이 필요한 경우)* `Scripts/BuildServer.bat` 사용법은 [Scripts/SERVER_BUILD.md](../../../Scripts/SERVER_BUILD.md)를 참고한다.
 
 ---
 

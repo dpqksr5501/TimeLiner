@@ -227,10 +227,10 @@ flowchart TD
 
 아래 링크는 이 문서 기준 상대 경로다.
 
-1. [BasePlayer.cpp](../Source/ClassFeature/Private/BasePlayer.cpp): `DoJumpStart`, `DoJumpEnd`, 기존 attachment root 설정.
-2. [SWCharacterMovementComponent.cpp](../Source/ClassFeature/Private/SWCharacterMovementComponent.cpp): `DoJump` → `OnMovementModeChanged` → `UpdateBasedMovement` → `GetImpartedMovementBaseVelocity`.
+1. [BasePlayer.cpp](../../../Source/ClassFeature/Private/BasePlayer.cpp): `DoJumpStart`, `DoJumpEnd`, 기존 attachment root 설정.
+2. [SWCharacterMovementComponent.cpp](../../../Source/ClassFeature/Private/SWCharacterMovementComponent.cpp): `DoJump` → `OnMovementModeChanged` → `UpdateBasedMovement` → `GetImpartedMovementBaseVelocity`.
 3. 같은 파일의 `CanUseShipBasedClientPosition`, `ServerExceedsAllowablePositionError`, `ServerShouldUseAuthoritativePosition`: 상대 위치 검증과 수용.
-4. [SWCharacterMovementComponent.h](../Source/ClassFeature/Public/SWCharacterMovementComponent.h): override 선언과 상대 오차 설정.
+4. [SWCharacterMovementComponent.h](../../../Source/ClassFeature/Public/SWCharacterMovementComponent.h): override 선언과 상대 오차 설정.
 5. [수동 확인 안내](Player_Ship_Jump_Refactor.md): 적용 범위와 플레이 확인 순서.
 6. [전체 설계 계획](../Planning/Network%20Physics/Player_Ship_Independent_Jump_Plan_2026-10-11.md): 완전한 배 로컬 점프와 물리 프레임 재생을 포함한 후속 설계.
 

@@ -16,7 +16,7 @@
 
 검증 도구 `summarize_contact_spine.py`는 양쪽 멀티 월드에서 실제 접점 방향으로 어깨가 이동하는지, 척추 아래/위 관절 사이의 상대 회전이 바뀌는지 검사한다. 포구 방향과 어깨 yaw가 같은지만 보던 과거 검사를 현재 합격 기준으로 사용하지 않는다. 손바닥 도달 오차와 발 오차, 팔다리 길이, 하차 복귀는 별도로 기록한다. 최대 조준각에서의 모델 겹침/미세한 손 접촉까지 이 숫자만으로 자연스럽다고 판정하지 않는다.
 
-[현재 검증 결과](validation/Cannon_ContactSpine_20261031.json): 최종 빌드 및 자동 검사 28개가 통과했다. 남녀/양쪽 월드, yaw ±60도·pitch -15~45도 16단계에서 손과 발 접점 오차가 0.001cm 미만이었고 팔다리·척추 구간 길이가 유지됐다. 접점이 옆으로 이동했을 때 어깨의 같은 방향 이동은 최소 여캐 약 10.9cm·남캐 약 15.4cm였다. 척추 아래/위 관절 간 굽힘 변화도 여캐 약 29.2도·남캐 약 25.1도로 측정돼 단순 몸통 통회전과 구분된다. 최종 하차의 발 최대 프레임 이동은 약 2.49cm, 머리는 약 6.79cm였고 양쪽 캐릭터/걷기/가시성이 복구됐다. 이 값은 30fps 테스트 환경의 측정치이며 모든 상황에서 튐이 없다는 보증은 아니다.
+[현재 검증 결과](../../validation/Cannon_ContactSpine_20261031.json): 최종 빌드 및 자동 검사 28개가 통과했다. 남녀/양쪽 월드, yaw ±60도·pitch -15~45도 16단계에서 손과 발 접점 오차가 0.001cm 미만이었고 팔다리·척추 구간 길이가 유지됐다. 접점이 옆으로 이동했을 때 어깨의 같은 방향 이동은 최소 여캐 약 10.9cm·남캐 약 15.4cm였다. 척추 아래/위 관절 간 굽힘 변화도 여캐 약 29.2도·남캐 약 25.1도로 측정돼 단순 몸통 통회전과 구분된다. 최종 하차의 발 최대 프레임 이동은 약 2.49cm, 머리는 약 6.79cm였고 양쪽 캐릭터/걷기/가시성이 복구됐다. 이 값은 30fps 테스트 환경의 측정치이며 모든 상황에서 튐이 없다는 보증은 아니다.
 
 같은 최종 C++ 빌드에서 실제 2인 걷기→수영→잠수→상승→갑판 복귀를 확인했다. 이 수영 기록은 Blend Out Speed를 2.5에서 1.5로 낮추기 전이며, 낮춘 후에는 조준/하차 검사를 반복했다. yaw60/pitch45의 합성 끝각도는 별도 화면과 접촉 수치로 재확인했다. 끝각도에서는 뒤쪽 접점이 갑판 가까이 내려가므로 깊은 쪼그림이 발생한다. 실제 손 접촉과 모델이 예쁘게 보이는지는 별개이며, 모든 표면/의상 겹침을 충돌 검사로 보장하는 구조는 아니다.
 
@@ -32,7 +32,7 @@
 
 회귀 검사는 이전 뒤쪽 접점 수식의 튐을 재현한 뒤 새 수식의 연속성을 검사한다. 가슴이 숙여지고 비틀린 상태의 목 제한, 30/60/120fps의 회전 속도 상한, 같은 시각 반복 평가, 목 제한 끝점 사이의 보간도 포함한다. `head_motion_checks.py`는 pitch 0/45/-15/20도에서 yaw -60→60도를 천천히 훑으며 양쪽 월드의 머리/가슴 quaternion을 매 프레임 기록한다. 기존 0.1초 간격의 머리 위치 검사만으로는 제자리 목 회전을 잡을 수 없어 별도 검증을 추가했다.
 
-[고개 튐 수정 전/후 검증](validation/Cannon_HeadSnap_20261031.json): 같은 느린 연속 조준에서 최종 머리 회전의 최대 프레임 차이는 수정 전 83.1~89.0도에서 수정 후 4.04~4.24도로 감소했다(30fps, 남녀/양쪽 월드). 가슴에 대한 목 회전은 최대 약 4도/프레임으로 설정된 120도/초 제한을 지켰다. 이는 재현한 ±180도 경계 원인에 대한 수정이며, 단순히 AO를 끄거나 마지막 회전만 감추는 변경은 아니다. 손·발 접촉도 유지됐고 자동 검사 30개와 최종 빌드가 통과했다. 하차의 머리/발 위치 연속성도 별도 기록했다. 원자료는 `Saved/AudioIntegration/Live/30024/`, 로그는 `HeadSnap_Build.log`, `HeadSnap_After.log`다.
+[고개 튐 수정 전/후 검증](../../validation/Cannon_HeadSnap_20261031.json): 같은 느린 연속 조준에서 최종 머리 회전의 최대 프레임 차이는 수정 전 83.1~89.0도에서 수정 후 4.04~4.24도로 감소했다(30fps, 남녀/양쪽 월드). 가슴에 대한 목 회전은 최대 약 4도/프레임으로 설정된 120도/초 제한을 지켰다. 이는 재현한 ±180도 경계 원인에 대한 수정이며, 단순히 AO를 끄거나 마지막 회전만 감추는 변경은 아니다. 손·발 접촉도 유지됐고 자동 검사 30개와 최종 빌드가 통과했다. 하차의 머리/발 위치 연속성도 별도 기록했다. 원자료는 `Saved/AudioIntegration/Live/30024/`, 로그는 `HeadSnap_Build.log`, `HeadSnap_After.log`다.
 
 ## 이전 허리 중심 상체 전체 보정 — 과거 기록
 
@@ -42,7 +42,7 @@
 
 `Cannon Operator Pose`의 **Torso Yaw Follow**, **Max Torso Yaw**, **Extra Waist Bend**, **Turn Waist Bend**, **Max Waist Bend**, **Max Side Lean**으로 조정한다. 기존 Hip Lean/Forward Lean은 허리 위 프레임의 기본 숙임에 합산된다.
 
-[전체 상체 검증](validation/Cannon_WholeTorso_20261031.json): 남녀 2인/양쪽 월드에서 어깨선 yaw 오차는 최대 약 0.01도, 어깨 중심 이동은 여캐 약 37cm·남캐 약 42cm였다. 골반 위치는 유지됐고 허리-어깨 거리가 변하지 않는 회전임을 검사했다. 머리 방향, 발 접촉, 조준 후 하차 검사와 자동 검사 27개를 통과했다. 원자료는 `Saved/AudioIntegration/Live/31504/`, 빌드/검사 로그는 `WholeTorso_Build.log`, `WholeTorso.log`다.
+[전체 상체 검증](../../validation/Cannon_WholeTorso_20261031.json): 남녀 2인/양쪽 월드에서 어깨선 yaw 오차는 최대 약 0.01도, 어깨 중심 이동은 여캐 약 37cm·남캐 약 42cm였다. 골반 위치는 유지됐고 허리-어깨 거리가 변하지 않는 회전임을 검사했다. 머리 방향, 발 접촉, 조준 후 하차 검사와 자동 검사 27개를 통과했다. 원자료는 `Saved/AudioIntegration/Live/31504/`, 빌드/검사 로그는 `WholeTorso_Build.log`, `WholeTorso.log`다.
 
 **전체 조준 범위에서 손이 포신에 닿는 자세 검사는 아직 통과하지 못했다.** 아래 이전 상체 분산 방식 설명은 과거 기록이다.
 
@@ -54,7 +54,7 @@
 
 남녀 `Cannon Operator Pose` 노드의 **Torso Yaw Follow**, **Max Torso Yaw**, **Max Torso Pitch**, **Max Side Lean**, **Max Head Aim Correction**에서 조절한다. 여캐 기본 Forward Lean은 25도에서 15도로 낮췄다. 사용자 지정 값이 이미 달랐던 경우에는 그 값을 보존한다.
 
-[상체 정량 검증](validation/Cannon_UpperBody_20261031.json): 남녀/양쪽 월드, 16개 조준 단계에서 머리 방향과 포신 조준 방향의 회전 차이는 최대 0.001도 미만이었다. 허리·가슴 세 관절 모두 기여했다. 발 접촉 검사를 통과했고, 오른쪽 60도 조준 후 하차에서 발 최대 프레임 이동은 약 1.12cm, 머리는 약 6.66cm였다. 빌드 및 기존 자동 검사 27개가 통과했다. 원자료는 `Saved/AudioIntegration/Live/10792/`, 로그는 `UpperBody.log`다.
+[상체 정량 검증](../../validation/Cannon_UpperBody_20261031.json): 남녀/양쪽 월드, 16개 조준 단계에서 머리 방향과 포신 조준 방향의 회전 차이는 최대 0.001도 미만이었다. 허리·가슴 세 관절 모두 기여했다. 발 접촉 검사를 통과했고, 오른쪽 60도 조준 후 하차에서 발 최대 프레임 이동은 약 1.12cm, 머리는 약 6.66cm였다. 빌드 및 기존 자동 검사 27개가 통과했다. 원자료는 `Saved/AudioIntegration/Live/10792/`, 로그는 `UpperBody.log`다.
 
 **이 검증은 상체 방향/기울기/시선에 대한 것이다. 극단 각도에서의 팔 도달 문제는 계속 남아 있다.**
 
@@ -68,7 +68,7 @@
 
 공용 전투/로코모션 동작과 캐릭터별 자세 값은 이번 소켓 이전에서 변경하지 않았다. 소켓이 없으면 접촉 메시 로컬 좌표의 프로파일 기본값을 사용하며 이 값도 포신과 함께 움직인다. 이 변경은 접촉 기준이 고정 받침에 잘못 연결된 원인을 수정한 것이다.
 
-당시 연결 검증 결과: [Cannon_BarrelSockets_20261031.json](validation/Cannon_BarrelSockets_20261031.json). 선택적 이전/검증 진입점은 `migrate_and_verify_barrel.py`다. 당시 검증 원자료: `Saved/AudioIntegration/Live/19000/`, `Saved/CannonOperatorValidation/BarrelSockets.log`. 빌드와 자동 검사 27개, 실제 포신 소켓의 위치/회전 변경 반영, 조준 추적, 하차 후 캐릭터/걷기/가시성 복구를 확인했다. 아래 과거 고정 받침 검증 결과를 현재 포신 자세의 합격 근거로 사용하지 않는다.
+당시 연결 검증 결과: [Cannon_BarrelSockets_20261031.json](../../validation/Cannon_BarrelSockets_20261031.json). 선택적 이전/검증 진입점은 `migrate_and_verify_barrel.py`다. 당시 검증 원자료: `Saved/AudioIntegration/Live/19000/`, `Saved/CannonOperatorValidation/BarrelSockets.log`. 빌드와 자동 검사 27개, 실제 포신 소켓의 위치/회전 변경 반영, 조준 추적, 하차 후 캐릭터/걷기/가시성 복구를 확인했다. 아래 과거 고정 받침 검증 결과를 현재 포신 자세의 합격 근거로 사용하지 않는다.
 
 ## 적용 범위와 기존 시스템 보호
 
@@ -158,7 +158,7 @@
 - 실제 받침 메시의 왼손 소켓을 Z +1cm, yaw +2도로 편집했을 때 양쪽 월드의 남녀 모두 목표와 손바닥이 따라가는 것을 확인한 뒤 원래 값으로 복원했다. 저작 소켓은 유지되며 원본 전체 대포 에셋 SHA-256도 기록했다.
 - 검증 도중 Python에서 보호된 Sockets 배열을 직접 읽는 도구 오류는 공개 `StaticMesh.find_socket` API로 수정했다. 완료된 검사를 보존하고 읽기 전용 지면 검사부터 이어 실행했으며 최종 완료 파일과 모든 정량 검사가 통과했다.
 
-[정량 결과](validation/Cannon_Operator_Rework_20261031.json) · [여캐 손 접촉 확인(Base Color)](../Saved/CannonOperatorValidation/Rework/Woman_grip.png) · [남캐 손 접촉 확인(Base Color)](../Saved/CannonOperatorValidation/Rework/Man_grip.png)
+[정량 결과](../../validation/Cannon_Operator_Rework_20261031.json) · 여캐 손 접촉 확인(Base Color) (로컬 `Saved/CannonOperatorValidation/Rework/Woman_grip.png`) · 남캐 손 접촉 확인(Base Color) (로컬 `Saved/CannonOperatorValidation/Rework/Man_grip.png`)
 
 원자료: `Saved/AudioIntegration/Live/20708/`. 빌드 로그: `Saved/CannonOperatorValidation/Rework_Build_Final.log`. 엔진/자동 검사 로그: `Saved/CannonOperatorValidation/Rework_Sockets.log`.
 

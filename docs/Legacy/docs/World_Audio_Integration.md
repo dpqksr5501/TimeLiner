@@ -14,7 +14,7 @@
 | 함선·환경 | 플레이어/적 함선의 항주 물살·선수 파도·누수, 바다/해안/수중 루프, 낮·잔잔한 날씨의 해안 갈매기를 연결한다. |
 | 비·선실 | Rain을 Weather class로 분리하고 수중/선실에서는 전용 믹스로 감쇠한다. 강우가 전투·접촉 소리를 덮는 정도를 줄인다. |
 
-최종 직접 UBT 빌드 및 SW.Audio/SW.Foley 자동화 **17/17 성공**. 2인 listen server/client PIE에서 플레이어·적 함선 대포/입수, 항주 및 양 플레이어·살아 있는 적의 입수 출력을 확인했다. 추가 누수·수영·선실·갈매기 검증은 아래 최신 기록을 따른다. 핵심 수치는 [버전 관리되는 검증 요약](validation/World_Audio_20261028.json)에 보존한다. 이전 날짜의 중단/실패 기록은 당시 상태이며 현재 미완료 상태로 읽지 않는다.
+최종 직접 UBT 빌드 및 SW.Audio/SW.Foley 자동화 **17/17 성공**. 2인 listen server/client PIE에서 플레이어·적 함선 대포/입수, 항주 및 양 플레이어·살아 있는 적의 입수 출력을 확인했다. 추가 누수·수영·선실·갈매기 검증은 아래 최신 기록을 따른다. 핵심 수치는 [버전 관리되는 검증 요약](../../validation/World_Audio_20261028.json)에 보존한다. 이전 날짜의 중단/실패 기록은 당시 상태이며 현재 미완료 상태로 읽지 않는다.
 
 늦은 참가/패킷 손실, 모든 적 종류, 움직이는 선실 경계 전수, 시체/래그돌 입수와 패키지 실행은 남아 있다. 아래 ‘추가로 준비하면 좋은 에셋’은 필요한 원음과 후속 연결 경계를 정리한다. 대포 조종 중 캐릭터 표시/카메라 개선은 이번 오디오 변경에 포함하지 않는다. 에디터와 PIE는 정상 종료했고 원래 PIE 설정을 복구했다.
 
@@ -229,7 +229,7 @@ PIE를 종료하고 원래 Standalone/1인/640×480/개별 오디오 장치 비�
 
 `CharacterEntryWeightFinal.log`의 SW.Audio/SW.Foley **17/17 성공**. 실제 2인 PIE에서 Woman/Man의 관리된 낙하 각각 NetMode 2/3에 전신 입수 1회씩이며 기록한 뒤 부유 구간의 추가 전신 입수는 없었다. 네 master WAV 모두 비무음/클리핑 0, 최대 peak 0.1868이다. 포탄 입수 Cue/body, 수면/수중 stroke Cue와 Foley 프로필의 파일 해시는 전후 동일하다. 더 넓은 환경 믹스 전체의 무클리핑이나 주관적인 음색 합격을 뜻하지 않는다.
 
-증거 수치는 [사람 입수 검증](validation/Character_Entry_Weight_20261028.json), 로컬 녹음은 `Live/19692/CharacterEntryWeightVerified/EntriesVerified`다. `AudioPIE/network_character_entry_weight.py`는 기존 낙하 하네스를 재사용하며 시험 월드에서만 함선을 숨겨 항주음을 제외한다. 제작 후 PCM 검사는 `verify_character_entry.py`, 집계는 `summarize_character_entry.py`를 사용한다. 이 변경은 살아 있는 캐릭터의 공통 WaterEnter에 적용하며 시체/래그돌 물 충돌의 새로운 발생 경계를 추가하지 않는다.
+증거 수치는 [사람 입수 검증](../../validation/Character_Entry_Weight_20261028.json), 로컬 녹음은 `Live/19692/CharacterEntryWeightVerified/EntriesVerified`다. `AudioPIE/network_character_entry_weight.py`는 기존 낙하 하네스를 재사용하며 시험 월드에서만 함선을 숨겨 항주음을 제외한다. 제작 후 PCM 검사는 `verify_character_entry.py`, 집계는 `summarize_character_entry.py`를 사용한다. 이 변경은 살아 있는 캐릭터의 공통 WaterEnter에 적용하며 시체/래그돌 물 충돌의 새로운 발생 경계를 추가하지 않는다.
 
 ## 수면 수영의 팔 동작 동기화 — 2026-10-28 후속
 
@@ -243,10 +243,10 @@ BasePlayer는 `bUseAnimationDrivenSurfaceStrokes=true`다. 수면에서 기존 �
 
 실제 두 플레이어 입력의 최종 `Live/8828/SwimContactsVerified`에서 남녀 각각 전진 시 NetMode 2/3에 수면 접촉 각 16회, 좌우 교대 및 중앙 간격 0.55초를 확인했다. 옆 이동은 양쪽 각 5회, 뒤 이동은 각 13회이며 모두 대응 Notify와 제출 수가 같아 추가 거리 주기 중복은 없었다. 정지 후 1.5초 안정 구간은 수면/수중 모두 양쪽 0회다. 실제 잠수 뒤 전진은 양쪽 수중 전용 12회, 수면 찰박 0회였다. 움직인 구간의 장치별 WAV는 비무음이고 저장된 녹음의 클리핑은 0이다.
 
-초기 속도 시험은 Python 편집 속성으로 GlobalAnimRateScale을 변경한 후 후반 Notify가 멈췄으므로 합격 근거에서 제외했다. 최종 입력 시험은 그 속성 쓰기를 제거하고 새 PIE에서 재현했다. 변경된 재생 속도의 linked graph 동작은 별도 미검증이며 게임 외 편집 속성 쓰기가 섞인 시험과 실제 입력 시험을 구분한다. 샘플/실패 기록은 삭제하지 않았다. 최종 수치는 [손 접촉 검증 JSON](validation/Swim_Hand_Contacts_20261028.json), 집계는 `Scripts/summarize_swim_contacts.py`에 있다. PIE 하네스는 `AudioPIE/network_swim_contacts.py`이며 configure_network→begin→enable_both_devices→하네스→end→restore_network_settings 순서로 실행한다. 에셋 저장 후 검사하고, 마무리 때 개인 설정을 복구한다.
+초기 속도 시험은 Python 편집 속성으로 GlobalAnimRateScale을 변경한 후 후반 Notify가 멈췄으므로 합격 근거에서 제외했다. 최종 입력 시험은 그 속성 쓰기를 제거하고 새 PIE에서 재현했다. 변경된 재생 속도의 linked graph 동작은 별도 미검증이며 게임 외 편집 속성 쓰기가 섞인 시험과 실제 입력 시험을 구분한다. 샘플/실패 기록은 삭제하지 않았다. 최종 수치는 [손 접촉 검증 JSON](../../validation/Swim_Hand_Contacts_20261028.json), 집계는 `Scripts/summarize_swim_contacts.py`에 있다. PIE 하네스는 `AudioPIE/network_swim_contacts.py`이며 configure_network→begin→enable_both_devices→하네스→end→restore_network_settings 순서로 실행한다. 에셋 저장 후 검사하고, 마무리 때 개인 설정을 복구한다.
 
 ## 포탄 입수 무게감 보강 — 2026-10-28 후속
 
 Splash4/2와 Diving1/2를 합친 CannonEntry_PlungeA/B 및 별도 CannonWaterBody로 보강했다. 사람보다 집중된 충격을 위해 1.2초로 제한하고 낮은 물살은 15~25ms 뒤 겹쳤다. 프로필 배율은 0.9→1.0, 큐 피치는 0.88이다. 합성 저음이나 폭발음을 넣지 않는다. prepare_cannon_entry.py와 author_cannon_entry.py로 제작하며 전체 재제작도 같은 레시피를 사용한다.
 
-오디오 자동화 17/17 성공. 실제 플레이어/적 함선 각각 네이티브 발사 수락과 즉시 재발사 거절, 양쪽 World의 발사/포탄 입수 각 1회를 확인했다. 네 master WAV는 비무음/클리핑 0이다. 사람 입수 Cue/body, 발사 Cue, Foley/수영 Cue 해시는 보존했다. 3개 준비 WAV와 engine export PCM은 최대 16-bit 한 단계 이내로 일치했다. [검증 수치](validation/Cannon_Entry_Weight_20261028.json)는 발사음까지 포함한 지표이며 주관적 음색 승인과 구분한다.
+오디오 자동화 17/17 성공. 실제 플레이어/적 함선 각각 네이티브 발사 수락과 즉시 재발사 거절, 양쪽 World의 발사/포탄 입수 각 1회를 확인했다. 네 master WAV는 비무음/클리핑 0이다. 사람 입수 Cue/body, 발사 Cue, Foley/수영 Cue 해시는 보존했다. 3개 준비 WAV와 engine export PCM은 최대 16-bit 한 단계 이내로 일치했다. [검증 수치](../../validation/Cannon_Entry_Weight_20261028.json)는 발사음까지 포함한 지표이며 주관적 음색 승인과 구분한다.

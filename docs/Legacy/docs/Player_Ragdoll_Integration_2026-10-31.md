@@ -42,7 +42,7 @@
 
 ## 검증 방식과 결과
 
-최종 수치와 통과 목록은 [검증 JSON](validation/Player_Ragdoll_20261031.json)을 따른다. 실제 운영 BP/ABP의 PIE로 남녀 각각 idle 30/60/120 FPS, 달리기·질주·점프·250cm/s 평행 이동 `ShipDeck` 발판을 실행한다. 각 시체를 8초 관찰한 다음 중복 사망 진입과 표시 상태 reset, 이동 재개를 검사한다. 지연된 수치 오류·anchor separation·메시/강체 불일치·정착 속도를 기록한다.
+최종 수치와 통과 목록은 [검증 JSON](../../validation/Player_Ragdoll_20261031.json)을 따른다. 실제 운영 BP/ABP의 PIE로 남녀 각각 idle 30/60/120 FPS, 달리기·질주·점프·250cm/s 평행 이동 `ShipDeck` 발판을 실행한다. 각 시체를 8초 관찰한 다음 중복 사망 진입과 표시 상태 reset, 이동 재개를 검사한다. 지연된 수치 오류·anchor separation·메시/강체 불일치·정착 속도를 기록한다.
 
 최종 **14개 시나리오 / 7,200프레임**이 통과했다. 실제 idle FPS는 약 30/60/120이었다. NaN/무한 transform은 0, .25초 이후 render bone/body 위치 차이는 최대 약 0.000233cm였다. 중복 진입의 속도 재적용은 0이며 모든 reset 뒤 애니메이션이 다시 평가되고 250cm/s 이동을 재개했다. 두 이동 발판 case의 최초 상속 속도는 모두 `[250,0,0]`cm/s다.
 
@@ -52,7 +52,7 @@
 
 직접 UBT Development Editor 빌드가 성공했다. native 자동화 **23개가 모두 통과**했고 이 중 6개는 기존 콘텐츠 경고를 포함했다. 범위는 Player.Death 3, PlayerCorpseLifecycle 1, Enemy.DeathRagdoll 5, FootPlacement 2, JumpAir 7, Stop 1, Cannon graph 1, PlayerBow 3이다. 사망 재진입·장비 표시 복원·1.1 배율·중력/overlap 복원·ASC/인벤토리 생명 소유권·시체 만료 후 카메라·오래된 부활 콜백·로그아웃/침몰 정책을 포함한다.
 
-실제 UE 최종 포즈를 Blender 사본에서 렌더한 예: [남성 점프 후](../SourceArt/Characters/Physics/Review/Man_jump.png), [여성 점프 후](../SourceArt/Characters/Physics/Review/Woman_jump.png). 게임 프레임버퍼 캡처가 아니다.
+실제 UE 최종 포즈를 Blender 사본에서 렌더한 예: [남성 점프 후](../../../SourceArt/Characters/Physics/Review/Man_jump.png), [여성 점프 후](../../../SourceArt/Characters/Physics/Review/Woman_jump.png). 게임 프레임버퍼 캡처가 아니다.
 
 각도 검사는 whole quaternion을 각 축에 투영하는 `GetCurrentSwing1/2` 값을 그대로 제한과 비교하지 않는다. 회내·회외와 굽힘이 섞이면 실제보다 크게 계산되기 때문이다. 실제 constraint frame 상대 quaternion을 swing/twist로 분해하고 Chaos `FPBDJointUtilities::GetConeAngleLimit`과 같은 타원 cone 반경으로 초과량을 계산한다. 프레임간 solver 보정으로 생긴 일시 초과와 지속적인 역관절을 구별한다.
 

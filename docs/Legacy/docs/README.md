@@ -8,7 +8,7 @@
 - **선체/지형 카메라 관통 방지**: [플레이어 수동 카메라 줌](Player_Manual_Camera_Zoom.md) · [카메라 장애물 정책](Camera_Obstacle_Policy.md) — `bDoCollisionTest = false` 수동 줌을 유지하면서 `USWCameraSpringArmComponent::bPreventHullAndTerrainClipping`으로 `ShipDeck`/`CameraObstacleMesh`/`ECC_WorldStatic` 관통만 차단.
 - **Mover 방향 구르기 (`C` + WASD)**: [Player Roll MVP Handoff](Player_Roll_MVP_Handoff.md) — `SWPlayerLocomotion::ResolveDirectionalMoveWorld` 및 `ABasePlayer::ResolveMoverRollDirection`으로 컨트롤러 시점 기준 이동 입력 방향 구르기 및 정지 시 정면 폴백을 일치시키고 `Key.Default.C` `EventMagnitude`로 클라이언트·서버 예측 동기화. `USWMoverGroundAnimInstance`는 `bRollMontageOwnsFacing` 중 `OffsetRootBone`을 즉시 `Release`/바이패스하고, `FSWMoverMontageRootMove`는 `SWPlayerLocomotion::ComputeRollTurnYawRate`(`RollMaxTurnRateDegPerSec = 1200°/s`)와 0프레임 `SetActorRotation` 스냅 제거로 첫 입력부터 즉시 방향 이동과 부드러운 고속 회전을 함께 보장.
 - **날씨 이벤트 스폰 가드 & 적선 풀 기상 우선순위**: `ASWNetworkWeatherActor::EnterSegment`에서 `GetPlayerPawn(0)` 준비 전 `WeatherEventCall` 호출 보류(`BP_WeatherEvent_Effect` `SpawnEmitterAttached` `Accessed None` 제거), `AEnemyShipBundlePool::ProcessTransitionQueue`의 `Wake` 우선 처리, `USWShipBoardingValidationLibrary::QueueRelocate` Mover 베이스 해제 적용.
-- **이관 및 서드파티 고지**: [서버 빌드 가이드](../Scripts/SERVER_BUILD.md) 예제 경로 정리, [루트 README](../README.md) 및 [서드파티 고지](../THIRD_PARTY_NOTICES.md)에 외부 에셋 팩 확인 목록 추가.
+- **이관 및 서드파티 고지**: [서버 빌드 가이드](../../../Scripts/SERVER_BUILD.md) 예제 경로 정리, [루트 README](../../../README.md) 및 [서드파티 고지](../../../THIRD_PARTY_NOTICES.md)에 외부 에셋 팩 확인 목록 추가.
 
 ## 현재 구현과 설정
 
@@ -20,7 +20,7 @@
 | Player 끼임 감지·3초 홀드 탈출 설정 | [Player 끼임 복구 가이드](Player_Stuck_Recovery_Editor_Guide.md) |
 | Lvl_CY 사운드 적용·음원 제작·2인 PIE·추가 에셋 목록 | [World audio 통합](World_Audio_Integration.md) |
 | 플레이어 Notify·적 접촉·표면별 발소리 | [Foley 시스템](Foley_Audio_System.md) |
-| 사운드 최종 자동화·출력 수치·미검증 범위 | [2026-10-28 검증 요약](validation/World_Audio_20261028.json) |
+| 사운드 최종 자동화·출력 수치·미검증 범위 | [2026-10-28 검증 요약](../../validation/World_Audio_20261028.json) |
 | 갑판 적 공통 책임·스폰·풀·복제 | [DeckEnemy 공통 구조](DeckEnemy_Core.md) |
 | 휴면/Sight/슬롯/Room 복원 수동 확인 | [스폰 생명주기 검증](Deck_Enemy_Spawn_Refactoring_Editor_Test_Guide.md) |
 | 원인 수정과 구현된 계약·남은 검증 | [생명주기 구현 상태](../Planning/Enemy%20On%20Ship/Deck_Enemy_Spawn_Lifecycle_Refactoring_Plan_2026-10-07.md) |

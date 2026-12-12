@@ -29,7 +29,7 @@
 
 ## 검증과 한계
 
-실제 프로젝트 재검증 수치는 [요약 JSON](validation/Player_Ragdoll_PoseFix_20261031.json)을 따른다. 이전 독립 환경의 8개/1,896프레임 검사나 이전 리깅 23개 회귀를 이번 프로젝트 실행 결과와 혼동하지 않는다. 원시 자료와 변경 전 에셋 사본은 `Saved/PlayerRagdollPoseFix`에 보존한다.
+실제 프로젝트 재검증 수치는 [요약 JSON](../../validation/Player_Ragdoll_PoseFix_20261031.json)을 따른다. 이전 독립 환경의 8개/1,896프레임 검사나 이전 리깅 23개 회귀를 이번 프로젝트 실행 결과와 혼동하지 않는다. 원시 자료와 변경 전 에셋 사본은 `Saved/PlayerRagdollPoseFix`에 보존한다.
 
 프로젝트 반영 후 새 프로세스에서 **남녀 8개 시나리오 / 1,896프레임**을 다시 실행했다. 별도 수동 설치 없이 사망 경로에서 visual이 생성됐고, 물리 원본과 visual의 대응 본 오차는 최대 약 **0.000228cm**, 팔·다리 twist의 관절 선 이탈은 최대 약 **1.57e-13cm**였다. 재질 7개 일치·유효성, reset 후 애니메이션/렌더 복원과 이동 재개도 검사했다. native 회귀 **23개 통과**(기존 경고 포함 6개), 프로젝트 맵의 남녀 **10초 자동 부활 및 성별 전환 통과**를 확인했다. 바인딩된 chord delegate를 직접 실행했으며 Windows에 키를 주입하지 않았다.
 
@@ -37,8 +37,8 @@
 
 실제 프로젝트의 수정 후 UE 캡처:
 
-![남성 시체](images/PlayerRagdollPoseFix/Man_idle_settled_angled.png)
+![남성 시체](../../images/PlayerRagdollPoseFix/Man_idle_settled_angled.png)
 
-![여성 시체와 복구한 재질](images/PlayerRagdollPoseFix/Woman_idle_settled_angled.png)
+![여성 시체와 복구한 재질](../../images/PlayerRagdollPoseFix/Woman_idle_settled_angled.png)
 
 보정은 시체의 스킨 평가 단계에 대한 구조적 대응이다. 물리 강체를 화면에서 임의로 꺾어 solver 오차를 숨기지 않는다. 순간 충격의 제한 초과, 옷·피부·신발·긴 머리카락/가방 관통이 모두 없어졌다는 결과는 아니다. 실제 배/물속, 네트워크 지연, 다수 시체 성능, 모든 LOD/모프/커스텀 재질 데이터, cook/packaging은 별도 검증이 필요하다.

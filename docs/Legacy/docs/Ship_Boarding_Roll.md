@@ -19,7 +19,7 @@
 - C 태그의 기존 InputAction에 Enhanced Input을 주입하고, 클라이언트와 서버의 구르기 능력 활성/태그 및 이동 모드를 기록했다. 물리 키보드 장치 입력 자체는 주입하지 않았다.
 - 4회 반복 × 2명, 총 8개 승선 사례를 비교했다. 수정 전에는 6/8개에서 지상 이동 중 잔여 수영 태그가 관측됐다. 수정 후 8/8개에서 잔여 태그가 없었고 양쪽에서 C 입력 구르기가 활성화됐다.
 
-원본 표본은 `Saved/AudioIntegration/Live/10820/`(수정 전), `Saved/AudioIntegration/Live/33412/`(수정 후)에 있다. 정량 요약은 [Ship_Boarding_Roll_20261031.json](validation/Ship_Boarding_Roll_20261031.json)이다. 빌드 로그는 `Saved/ShipBoardingValidation/After_Build.log`, 최종 검사 로그는 `Native_Final.log`다.
+원본 표본은 `Saved/AudioIntegration/Live/10820/`(수정 전), `Saved/AudioIntegration/Live/33412/`(수정 후)에 있다. 정량 요약은 [Ship_Boarding_Roll_20261031.json](../../validation/Ship_Boarding_Roll_20261031.json)이다. 빌드 로그는 `Saved/ShipBoardingValidation/After_Build.log`, 최종 검사 로그는 `Native_Final.log`다.
 
 재현 진입점은 `Scripts/Editor/ShipBoardingValidation/verify_boarding.py`이며, 기존 `probe_world_audio.py` 명령 브리지의 `LiveScripts`에서 실행한다. 에디터 전용 `SWShipBoardingValidationLibrary`는 게임 틱에 승선/이동을 예약하고 GAS 상태를 읽는다. 실제 게임 모듈에 진단용 RPC나 입력 우회 경로를 추가하지 않는다.
 

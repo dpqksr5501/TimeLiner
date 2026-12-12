@@ -39,7 +39,7 @@
 
 최종 직접 UBT 빌드는 성공했고, 자동 검사 **89/89**, 남녀 2인 승선·C 구르기 **8/8**이 통과했다. 직전 실행에서도 89/89 및 8/8을 확인한 뒤 수류탄 취소 태그를 추가했고, 최종 코드로 전체 흐름을 다시 통과했다. 실제 수류탄 두 Blueprint와 저격 Blueprint의 상속 태그도 새 에디터에서 확인했다.
 
-최종 결과는 [정량 보고서](validation/Gameplay_Lifecycle_Audit_20261031.json)에 있다. 빌드 로그는 `Saved/GameplayLifecycleAudit/Build_Publish.log`, 자동 검사/PIE 로그는 `Audit_Publish.log`, 표본은 `Saved/AudioIntegration/Live/7104/`다. 원본 로그와 표본은 Saved에 보존하고, 커밋에는 재실행 코드와 작은 정량 요약을 포함한다.
+최종 결과는 [정량 보고서](../../validation/Gameplay_Lifecycle_Audit_20261031.json)에 있다. 빌드 로그는 `Saved/GameplayLifecycleAudit/Build_Publish.log`, 자동 검사/PIE 로그는 `Audit_Publish.log`, 표본은 `Saved/AudioIntegration/Live/7104/`다. 원본 로그와 표본은 Saved에 보존하고, 커밋에는 재실행 코드와 작은 정량 요약을 포함한다.
 
 ## 남은 검증 범위
 
