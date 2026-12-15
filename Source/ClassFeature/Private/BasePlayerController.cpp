@@ -4,11 +4,19 @@
 #include "BasePlayerController.h"
 #include "Development/TestInput/SWDevTestInputComponent.h"
 #include "Camera/SWCameraRevealComponent.h"
+#include "UI/SWSinglePlayerMenu.h"
+#include "UObject/ConstructorHelpers.h"
 
 ABasePlayerController::ABasePlayerController()
 {
  DevTestInput = CreateDefaultSubobject<USWDevTestInputComponent>(TEXT("DevTestInput"));
  CameraReveal = CreateDefaultSubobject<USWCameraRevealComponent>(TEXT("CameraReveal"));
+	static ConstructorHelpers::FClassFinder<USWSinglePlayerMenu> Clear(TEXT("/Game/Blueprints/02_UI/UI_HUD/UI_SinglePlayer/WBP_GameClear"));
+	static ConstructorHelpers::FClassFinder<USWSinglePlayerMenu> Defeat(TEXT("/Game/Blueprints/02_UI/UI_HUD/UI_SinglePlayer/WBP_GameOver"));
+	static ConstructorHelpers::FClassFinder<USWSinglePlayerMenu> PauseScreen(TEXT("/Game/Blueprints/02_UI/UI_HUD/UI_SinglePlayer/WBP_PauseMenu"));
+	GameClearWidgetClass = Clear.Class;
+	GameOverWidgetClass = Defeat.Class;
+	PauseMenuWidgetClass = PauseScreen.Class;
 }
 #include "UI/SWDeathFlowWidget.h"
 #include "Room/SWRoomReadyState.h"
@@ -109,7 +117,7 @@ bool ABasePlayerController::IsGameplayInputBlockedByUI() const
   return Visibility == ESlateVisibility::Visible || Visibility == ESlateVisibility::SelfHitTestInvisible || Visibility == ESlateVisibility::HitTestInvisible;
  };
  const USWConnectionSubsystem* Connection = GetGameInstance() ? GetGameInstance()->GetSubsystem<USWConnectionSubsystem>() : nullptr;
- return Visible(RoomMenuWidget) || (PlayerHUDWidget && PlayerHUDWidget->IsInventoryVisible())
+ return Visible(SinglePlayerMenu) || Visible(RoomMenuWidget) || (PlayerHUDWidget && PlayerHUDWidget->IsInventoryVisible())
   || (StatusWindowWidget && StatusWindowWidget->IsStatusVisible()) || IsStorageOpen() || IsFacilityHubOpen()
   || IsDevelopmentTestInputBlockedByServerUI() || bRoomSavePending || PendingRetryRequestId
   || LocalSessionPhase == ESWSessionLifePhase::GameOver || LocalSessionPhase == ESWSessionLifePhase::ReturningAfterGameOver
@@ -499,10 +507,20 @@ void ABasePlayerController::BeginPlay()
 			BindHUDToCurrentPlayer();
 		}
 	}
+	if (IsLocalController())
+	{
+		if (auto* Run = USWSinglePlayerSubsystem::GetActive(GetWorld()))
+		{
+			Run->OnClearRequested.AddUObject(this, &ThisClass::HandleSinglePlayerClear);
+			ApplyInventoryInputMode(false);
+		}
+	}
 }
 
 void ABasePlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (auto* Run = USWSinglePlayerSubsystem::GetActive(GetWorld())) Run->OnClearRequested.RemoveAll(this);
+	if (SinglePlayerMenu) { SinglePlayerMenu->RemoveFromParent(); SinglePlayerMenu = nullptr; }
 	if (UGameViewportClient* Viewport = BoundRoomViewport.Get())
 	{
 		if (Viewport->OnWindowCloseRequested().IsBoundToObject(this))
@@ -766,7 +784,14 @@ void ABasePlayerController::ToggleStatus()
 
 void ABasePlayerController::HandleMenuEscape()
 {
-	if (!CanMutateGameplay()) return;
+	auto* Run = USWSinglePlayerSubsystem::GetActive(GetWorld());
+	if (Run && (Run->GetState() != ESWSinglePlayerState::Playing || !IsLocalController())) return;
+	if (!CanMutateGameplay())
+	{
+		if (Run && DeathFlowState.Phase == ESWPersonalLifePhase::WaitingForRespawn)
+			ShowSinglePlayerMenu(ESWSinglePlayerState::Paused);
+		return;
+	}
 	if (IsFacilityHubOpen())
 	{
 		CloseFacilityHub();
@@ -775,6 +800,11 @@ void ABasePlayerController::HandleMenuEscape()
 	if (IsStorageOpen()) { CloseStorage(); return; }
 	if (StatusWindowWidget && StatusWindowWidget->IsStatusVisible()) { ToggleStatus(); return; }
 	if (PlayerHUDWidget && PlayerHUDWidget->IsInventoryVisible()) { ToggleInventory(); return; }
+	if (Run)
+	{
+		if (!IsDevelopmentTestInputBlockedByServerUI()) ShowSinglePlayerMenu(ESWSinglePlayerState::Paused);
+		return;
+	}
 	if (RoomMenuWidget) { CloseRoomMenu(); return; }
 	if (!IsLocalController()) return;
 	UClass* RoomMenuClass = LoadClass<USWRoomMenuWidget>(nullptr, TEXT("/Game/UI/Room/WBP_RoomMenu.WBP_RoomMenu_C"));
@@ -782,6 +812,62 @@ void ABasePlayerController::HandleMenuEscape()
 	if (!RoomMenuWidget) return;
 	RoomMenuWidget->AddToViewport(50);
 	ApplyInventoryInputMode(true);
+}
+
+void ABasePlayerController::HandleSinglePlayerClear()
+{
+	if (LocalSessionPhase == ESWSessionLifePhase::Playing) ShowSinglePlayerMenu(ESWSinglePlayerState::Cleared);
+}
+
+TSubclassOf<USWSinglePlayerMenu> ABasePlayerController::GetSinglePlayerMenuClass(ESWSinglePlayerState Menu) const
+{
+	switch (Menu)
+	{
+	case ESWSinglePlayerState::Cleared: return GameClearWidgetClass;
+	case ESWSinglePlayerState::Defeated: return GameOverWidgetClass;
+	case ESWSinglePlayerState::Paused: return PauseMenuWidgetClass;
+	default: return nullptr;
+	}
+}
+
+void ABasePlayerController::ShowSinglePlayerMenu(ESWSinglePlayerState Menu)
+{
+	auto* Run = USWSinglePlayerSubsystem::GetActive(GetWorld());
+	if (!Run || SinglePlayerMenu || !IsLocalController()) return;
+	const auto MenuClass = GetSinglePlayerMenuClass(Menu);
+	auto* Widget = MenuClass ? CreateWidget<USWSinglePlayerMenu>(this, MenuClass) : nullptr;
+	// Validate the Designer bindings before pausing the world or switching input mode.
+	if (!Widget || !Widget->BindMenuActions(Menu))
+	{
+		UE_LOG(LogTemp, Error, TEXT("Invalid single-player menu %s for state %d"), *GetNameSafe(MenuClass.Get()), int32(Menu));
+		return;
+	}
+	if (!Run->ShowMenu(Menu)) return;
+	SinglePlayerMenu = Widget;
+	if (Menu != ESWSinglePlayerState::Paused)
+	{
+		CloseFacilityHub();
+		CloseStorage();
+		if (PlayerHUDWidget) PlayerHUDWidget->SetVisibility(ESlateVisibility::Collapsed);
+		if (StatusWindowWidget) StatusWindowWidget->SetVisibility(ESlateVisibility::Collapsed);
+		if (DeathFlowWidget) DeathFlowWidget->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	Widget->AddToViewport(2000);
+	bShowMouseCursor = true;
+	FInputModeUIOnly Input;
+	Input.SetWidgetToFocus(Widget->TakeWidget());
+	SetInputMode(Input);
+	Widget->FocusFirstButton();
+}
+
+void ABasePlayerController::ResumeSinglePlayer()
+{
+	auto* Run = USWSinglePlayerSubsystem::GetActive(GetWorld());
+	if (!Run || !SinglePlayerMenu || !Run->Resume()) return;
+	SinglePlayerMenu->RemoveFromParent();
+	SinglePlayerMenu = nullptr;
+	FlushPressedKeys();
+	ApplyInventoryInputMode(false);
 }
 
 void ABasePlayerController::CloseRoomMenu()
@@ -1864,6 +1950,11 @@ void ABasePlayerController::ApplyLocalDeathFlow()
 {
  if (!IsLocalController() || GetNetMode() == NM_DedicatedServer) return;
  const bool bGameOver = LocalSessionPhase == ESWSessionLifePhase::GameOver || LocalSessionPhase == ESWSessionLifePhase::ReturningAfterGameOver;
+ if (bGameOver && USWSinglePlayerSubsystem::GetActive(GetWorld()))
+ {
+  ShowSinglePlayerMenu(ESWSinglePlayerState::Defeated);
+  return;
+ }
  const bool bWaiting = DeathFlowState.Phase == ESWPersonalLifePhase::WaitingForRespawn;
  const bool bBlocked = bGameOver || bWaiting;
  if (bBlocked && !bDeathInputLocked)

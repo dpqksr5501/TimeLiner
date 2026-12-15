@@ -32,6 +32,8 @@ class UStorageWindowWidget;
 class UFacilityHubWidget;
 class UStatusWindowWidget;
 class USWRoomMenuWidget;
+class USWSinglePlayerMenu;
+enum class ESWSinglePlayerState : uint8;
 class AFacilityHubActor;
 class ASharedShipUpgradeState;
 class UPrimitiveComponent;
@@ -207,6 +209,8 @@ public:
 	void RequestRoomSave();
 	void RequestRoomSaveAndExit();
 	void CloseRoomMenu();
+	void ResumeSinglePlayer();
+	TSubclassOf<USWSinglePlayerMenu> GetSinglePlayerMenuClass(ESWSinglePlayerState Menu) const;
 	UFUNCTION(Server, Reliable) void ServerRequestRoomSave(uint64 RequestId);
 	UFUNCTION(Client, Reliable) void ClientRoomSaveResult(uint64 RequestId, bool bSuccess, const FString& Message);
 
@@ -374,6 +378,15 @@ protected:
 
 	void BindHUDToCurrentPlayer();
 	void HandleMenuEscape();
+	void ShowSinglePlayerMenu(ESWSinglePlayerState Menu);
+	void HandleSinglePlayerClear();
+	UPROPERTY(EditDefaultsOnly, Category="UI|Single Player")
+	TSubclassOf<USWSinglePlayerMenu> GameClearWidgetClass;
+	UPROPERTY(EditDefaultsOnly, Category="UI|Single Player")
+	TSubclassOf<USWSinglePlayerMenu> GameOverWidgetClass;
+	UPROPERTY(EditDefaultsOnly, Category="UI|Single Player")
+	TSubclassOf<USWSinglePlayerMenu> PauseMenuWidgetClass;
+	UPROPERTY(Transient) TObjectPtr<USWSinglePlayerMenu> SinglePlayerMenu;
 	UPROPERTY(Transient) TObjectPtr<UInputAction> RoomMenuAction;
 	UPROPERTY(Transient) TObjectPtr<USWRoomMenuWidget> RoomMenuWidget;
 	bool bRoomSavePending = false;
