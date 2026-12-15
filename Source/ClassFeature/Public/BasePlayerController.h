@@ -16,6 +16,7 @@
 #include "Room/SWRoomSaveGame.h"
 #include "Camera/CameraTypes.h"
 #include "SkillCursorInputInterface.h"
+#include "UI/SWObjectiveEntry.h"
 #include "BasePlayerController.generated.h"
 
 /**
@@ -71,6 +72,13 @@ class CLASSFEATURE_API ABasePlayerController : public AArtisticSW2026PlayerContr
 
 public:
 	ABasePlayerController();
+	FSWObjectiveProgress& GetObjectiveProgress() { return ObjectiveProgress; }
+
+	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category="HUD|Objectives")
+	bool AddObjective(FName Id);
+
+	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category="HUD|Objectives")
+	bool CompleteObjective(FName Id);
 	UFUNCTION(Server, Reliable)
 	void ServerSendCharacterInputEvent(ABasePlayer* InputPawn, FGameplayTag EventTag, const FGameplayEventData& Payload);
 	UFUNCTION(Server, Reliable)
@@ -251,6 +259,7 @@ public:
 
 	/*--- 네트워크 초기화 ---*/
 	virtual void OnPossess(APawn* InPawn) override;
+	virtual void OnUnPossess() override;
 	virtual void PawnLeavingGame() override;
 	virtual void OnRep_Pawn() override;
 
@@ -333,6 +342,13 @@ protected:
 
 	UPROPERTY()
 	TObjectPtr<UPlayerHUDWidget> PlayerHUDWidget;
+
+	FSWObjectiveProgress ObjectiveProgress;
+	TWeakObjectPtr<UWorld> CannonNotifiedWorld;
+	void HandleCannonSuccess();
+
+	UFUNCTION(Client, Reliable)
+	void ClientConfirmCannonObjective();
 
 	UPROPERTY(EditDefaultsOnly, Category = "UI")
 	TSubclassOf<UStatusWindowWidget> StatusWindowWidgetClass;

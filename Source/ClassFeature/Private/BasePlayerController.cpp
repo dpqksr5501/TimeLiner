@@ -606,6 +606,13 @@ void ABasePlayerController::PawnLeavingGame()
 void ABasePlayerController::OnPossess(APawn* InPawn)
 {
 	Super::OnPossess(InPawn);
+	if (ACannon* Cannon = Cast<ACannon>(GetPawn()))
+	{
+		if (CannonNotifiedWorld != GetWorld() && (GetWorld()->WorldType == EWorldType::PIE || USWSinglePlayerSubsystem::GetActive(GetWorld())))
+		{
+			Cannon->OnPrimaryActionSucceeded.BindUObject(this, &ThisClass::HandleCannonSuccess);
+		}
+	}
 	if (ABasePlayer* LifePawnCharacter = Cast<ABasePlayer>(InPawn)) LifeCharacter = LifePawnCharacter;
 	if (HasAuthority() && ActiveFacilityHub)
 	{
@@ -617,6 +624,37 @@ void ABasePlayerController::OnPossess(APawn* InPawn)
 		CloseFacilityHub();
 	}
 	BindHUDToCurrentPlayer();
+}
+
+void ABasePlayerController::OnUnPossess()
+{
+	if (ACannon* Cannon = Cast<ACannon>(GetPawn()))
+	{
+		if (Cannon->OnPrimaryActionSucceeded.IsBoundToObject(this)) Cannon->OnPrimaryActionSucceeded.Unbind();
+	}
+	Super::OnUnPossess();
+}
+
+void ABasePlayerController::HandleCannonSuccess()
+{
+	if (!HasAuthority() || CannonNotifiedWorld == GetWorld()) return;
+	CannonNotifiedWorld = GetWorld();
+	ClientConfirmCannonObjective();
+}
+
+void ABasePlayerController::ClientConfirmCannonObjective_Implementation()
+{
+	if (PlayerHUDWidget) PlayerHUDWidget->NotifyObjectiveEvent(ESWObjectiveEvent::CannonFire);
+}
+
+bool ABasePlayerController::AddObjective(FName Id)
+{
+	return PlayerHUDWidget && PlayerHUDWidget->AddObjective(Id);
+}
+
+bool ABasePlayerController::CompleteObjective(FName Id)
+{
+	return PlayerHUDWidget && PlayerHUDWidget->CompleteObjective(Id);
 }
 
 void ABasePlayerController::OnRep_Pawn()
@@ -844,6 +882,7 @@ void ABasePlayerController::ShowSinglePlayerMenu(ESWSinglePlayerState Menu)
 	}
 	if (!Run->ShowMenu(Menu)) return;
 	SinglePlayerMenu = Widget;
+	if (PlayerHUDWidget) PlayerHUDWidget->RefreshLevelObjective();
 	if (Menu != ESWSinglePlayerState::Paused)
 	{
 		CloseFacilityHub();
@@ -866,6 +905,7 @@ void ABasePlayerController::ResumeSinglePlayer()
 	if (!Run || !SinglePlayerMenu || !Run->Resume()) return;
 	SinglePlayerMenu->RemoveFromParent();
 	SinglePlayerMenu = nullptr;
+	if (PlayerHUDWidget) PlayerHUDWidget->RefreshLevelObjective();
 	FlushPressedKeys();
 	ApplyInventoryInputMode(false);
 }

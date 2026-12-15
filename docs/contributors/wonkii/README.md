@@ -12,6 +12,8 @@
 
 | 문서 | 상태 | 최종 갱신 |
 | --- | --- | --- |
+| [여러 목표와 조종 상황별 HUD 설계](plans/Multi_Objective_HUD_2026-12-14.md) | 완료 | 2026-12-14 |
+| [레벨 진입 목표 HUD 설계](plans/Level_Objective_HUD_2026-12-14.md) | 완료 | 2026-12-14 |
 | [`wonkii` 전용 문서 분리 및 AI 규칙 적용 계획](plans/Agent_Docs_Separation_Plan_2026-12-11.md) | 완료 | 2026-12-11 |
 | [Dedicated Server 조타(Helm) Network Physics 추진력 미적용 원인 분석 및 해결 계획](plans/DedicatedServer_Helm_NetworkPhysics_Fix_Plan_2026-12-11.md) | 초안 | 2026-12-11 |
 

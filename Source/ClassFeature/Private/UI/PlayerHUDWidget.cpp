@@ -1,4 +1,4 @@
-// Fill out your copyright notice in the Description page of Project Settings.
+﻿// Fill out your copyright notice in the Description page of Project Settings.
 
 
 #include "UI/PlayerHUDWidget.h"
@@ -46,6 +46,12 @@
 UPlayerHUDWidget::UPlayerHUDWidget(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
+	ObjectiveDefinitions = {
+		{TEXT("PilotShip"), NSLOCTEXT("TimeLinerHUD", "PilotShip", "배 조종하기"), ESWObjectiveEvent::ShipControl},
+		{TEXT("ControlCannon"), NSLOCTEXT("TimeLinerHUD", "ControlCannon", "대포 조종하기"), ESWObjectiveEvent::CannonControl},
+		{TEXT("FireCannon"), NSLOCTEXT("TimeLinerHUD", "FireCannon", "좌클릭으로 대포 발사하기"), ESWObjectiveEvent::CannonFire, true},
+		{TEXT("ClearEnemies"), NSLOCTEXT("TimeLinerHUD", "ObjectiveBody", "대포를 이용해 모든 적을 소탕하라"), ESWObjectiveEvent::Manual, false, false}
+	};
 	static ConstructorHelpers::FClassFinder<UInteractUserWidget> InteractionPromptClass(
 		TEXT("/Game/Blueprints/02_UI/UI_Interact/WBP_InteractPrompt"));
 	if (InteractionPromptClass.Succeeded())
@@ -137,6 +143,7 @@ void UPlayerHUDWidget::NativeConstruct()
 	{
 		InventoryPanel->SetVisibility(ESlateVisibility::Collapsed);
 	}
+	RefreshLevelObjective();
 
 	if (StorageWindowWidget)
 	{
@@ -169,12 +176,14 @@ void UPlayerHUDWidget::NativeConstruct()
 			this, &UPlayerHUDWidget::HandlePossessedPawnChanged);
 		BoundPossessionController = PlayerController;
 		BindSkillStateSource(PlayerController->GetPawn());
+		UpdateObjectivePawn(PlayerController->GetPawn());
 		RefreshShipHealthContext(PlayerController->GetPawn());
 	}
 }
 
 void UPlayerHUDWidget::NativeDestruct()
 {
+	ResetObjectiveAnimations();
 	HideStorageWindow();
 	if (InventoryCursorWidget)
 	{
@@ -211,6 +220,8 @@ void UPlayerHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
 
+	TickObjectiveRows(InDeltaTime);
+
 	RefreshCursorItemWidget();
 	UpdateInteractionPromptPosition(MyGeometry.GetLocalSize());
 
@@ -242,6 +253,8 @@ void UPlayerHUDWidget::InitializeForPlayer(ABasePlayer* InPlayer)
 	UnbindSkillComponent();
 
 	CachedPlayer = InPlayer;
+	RefreshLevelObjective();
+	UpdateObjectivePawn(GetOwningPlayerPawn());
 	if (WeaponQuickSlot)
 	{
 		WeaponQuickSlot->InitializeForPlayer(InPlayer);
@@ -350,6 +363,7 @@ void UPlayerHUDWidget::SetInventoryVisible(bool bVisible)
 	}
 
 	InventoryPanel->SetVisibility(bVisible ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	RefreshLevelObjective();
 
 	if (bVisible)
 	{
@@ -589,6 +603,7 @@ void UPlayerHUDWidget::RefreshEquippedSkillBorders()
 
 void UPlayerHUDWidget::HandlePossessedPawnChanged(APawn*, APawn* NewPawn)
 {
+	UpdateObjectivePawn(NewPawn);
 	BindSkillStateSource(NewPawn);
 	RefreshShipHealthContext(NewPawn);
 }
