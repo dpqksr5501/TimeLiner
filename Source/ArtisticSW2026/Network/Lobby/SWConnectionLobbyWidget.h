@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
@@ -17,6 +17,7 @@ class ARTISTICSW2026_API USWConnectionLobbyWidget : public UUserWidget
 	GENERATED_BODY()
 public:
 	UFUNCTION(BlueprintCallable, Category="Lobby") void OpenCreate();
+	UFUNCTION(BlueprintCallable, Category="Lobby") void StartSinglePlayer();
 	UFUNCTION(BlueprintCallable, Category="Lobby") void OpenContinue();
 	UFUNCTION(BlueprintCallable, Category="Lobby") void OpenJoin();
 	UFUNCTION(BlueprintCallable, Category="Lobby") void Back();
@@ -42,6 +43,7 @@ protected:
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UWidget> ManualIPSection;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UWidget> HostedRoomSection;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UButton> CreateButton;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UButton> SinglePlayerButton;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UButton> ContinueButton;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UButton> JoinButton;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UButton> QuitButton;

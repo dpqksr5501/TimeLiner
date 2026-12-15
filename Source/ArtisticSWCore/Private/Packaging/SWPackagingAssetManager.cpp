@@ -1,4 +1,4 @@
-#include "Packaging/SWPackagingAssetManager.h"
+﻿#include "Packaging/SWPackagingAssetManager.h"
 #if WITH_EDITOR
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -73,6 +73,7 @@ void USWPackagingAssetManager::ModifyCook(TConstArrayView<const ITargetPlatform*
 			TEXT("CraftingRecipeDataTable"), TEXT("ProgressionBalanceData"), TEXT("FixedChestDropData") };
 		for (const TCHAR* Key : ItemKeys) AddConfigRoot(TEXT("/Script/ArtisticSWCore.Settings_Item"), Key);
 		AddConfigRoot(TEXT("/Script/Enemy.EnemyShipWeakeningSettings"), TEXT("WeakeningData"));
+		AddConfigRoot(TEXT("/Script/ArtisticSWCore.SWSinglePlayerSettings"), TEXT("SinglePlayerLevel"));
 	}
 	else
 	{
