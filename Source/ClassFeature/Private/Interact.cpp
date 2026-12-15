@@ -1,4 +1,4 @@
-// Fill out your copyright notice in the Description page of Project Settings.
+﻿// Fill out your copyright notice in the Description page of Project Settings.
 
 #include "Interact.h"
 #include "BasePlayer.h"
@@ -341,10 +341,11 @@ void UInteract::ProcessInteract(const FGameplayAbilityTargetDataHandle& InData)
 			}
 			else if (HitResult)
 			{
-				if (bLogInteraction) UE_LOG(LogStorageInteraction, Warning, TEXT("[Server] Rejected: missing hit component or caster."));
-				UE_LOG(LogTemp, Warning, TEXT("UInteract::ProcessInteract - [SERVER] Component or Caster is null. Component: %s, Caster: %s"),
-					HitResult->GetComponent() ? TEXT("Valid") : TEXT("Null"),
-					Caster ? TEXT("Valid") : TEXT("Null"));
+				if (bLogInteraction)
+				{
+					UE_LOG(LogStorageInteraction, Warning, TEXT("[Server] Target unavailable or out of reach. Component=%s Caster=%s"),
+						*GetNameSafe(HitResult->GetComponent()), *GetNameSafe(Caster));
+				}
 			}
 			else if (bLogInteraction)
 			{
@@ -394,6 +395,10 @@ bool UInteract::ValidateServerTarget(AActor* Caster, UPrimitiveComponent* Compon
 		if (Swimming && Swimming->IsCustomSwimming())
 		{
 			return Point->IsWithinSeaBoardingReach(Component, Origin, Reach);
+		}
+		if (!Point->IsBoardingAvailable(Component))
+		{
+			return false;
 		}
 	}
 	return Component->Bounds.GetBox().ComputeSquaredDistanceToPoint(Origin) <= FMath::Square(Reach);

@@ -1,6 +1,8 @@
-// Fill out your copyright notice in the Description page of Project Settings.
+﻿// Fill out your copyright notice in the Description page of Project Settings.
 
 #include "ShipAI/EnemyShip.h"
+#include "ShipAI/EnemyShipBoardingPoint.h"
+#include "CapsuleInteractableComponent.h"
 #include "ShipAI/EnemyShipDiagnostics.h"
 #include "HAL/PlatformTime.h"
 #include "ShipAI/EnemyShipBundlePool.h"
@@ -222,6 +224,12 @@ namespace
 		ECVF_Cheat);
 }
 
+AEnemyShipBoardingPoint::AEnemyShipBoardingPoint()
+{
+	InteractionShape = EBoardingInteractionShape::Capsule;
+	BoardingCapsuleInteractable->InitCapsuleSize(130.f, 1100.f);
+}
+
 AEnemyShip::AEnemyShip()
 {
 	static ConstructorHelpers::FClassFinder<AStorageChest> DefaultChest(TEXT("/Game/Blueprints/Item/BP/Chest/BP_Storage_Chest"));
@@ -238,6 +246,19 @@ AEnemyShip::AEnemyShip()
 	CabinWaterCullComponent = CreateDefaultSubobject<USWCabinWaterCullComponent>(TEXT("CabinWaterCullComponent"));
 	EnemyHealthBarComponent = CreateDefaultSubobject<UEnemyHealthBarComponent>(TEXT("EnemyHealthBarComponent"));
 	EnemyHealthBarComponent->SetupAttachment(RootComponent);
+
+	// BP_PlayerShip_Kelvin and BP_EnemyShip share the same hull frame and upper-deck marker.
+	// Native child slots also exist on pooled ships before their first activation.
+	BoardingArrivalPoint->SetRelativeLocation(FVector(0, 0, 840));
+	auto AddBoardingSlot = [this](FName Name, double SideY)
+	{
+		auto* Slot = CreateDefaultSubobject<UChildActorComponent>(Name);
+		Slot->SetupAttachment(BuoyancyRoot);
+		Slot->SetRelativeLocationAndRotation(FVector(100, SideY, 200), FRotator(90, 180, 0));
+		Slot->SetChildActorClass(AEnemyShipBoardingPoint::StaticClass());
+	};
+	AddBoardingSlot(TEXT("PortBoardingPoint"), -650);
+	AddBoardingSlot(TEXT("StarboardBoardingPoint"), 650);
 
 	Tags.Remove(TEXT("Player"));
 	Tags.AddUnique(TEXT("Enemy"));
@@ -1041,8 +1062,6 @@ void AEnemyShip::ResetAfterReturnToSpawn(bool bRestoreHomeTransform)
 
 void AEnemyShip::ApplyNavigationCollisionPolicy(ENavalCombatState State)
 {
-	const bool bActiveCombat = State == ENavalCombatState::Approach
-		|| State == ENavalCombatState::Orbit;
 	const bool bBlockSkillObstacles = State != ENavalCombatState::Return;
 
 	TInlineComponentArray<UPrimitiveComponent*> PrimitiveComponents(this);
@@ -1054,9 +1073,8 @@ void AEnemyShip::ApplyNavigationCollisionPolicy(ENavalCombatState State)
 		{
 			continue;
 		}
-		Component->SetCollisionResponseToChannel(
-			ECC_ShipHull,
-			bActiveCombat ? ECR_Block : ECR_Ignore);
+		// Physical hull contact is independent of navigation. Dormancy disables the whole actor.
+		Component->SetCollisionResponseToChannel(ECC_ShipHull, ECR_Block);
 		Component->SetCollisionResponseToChannel(
 			ECC_EnemyShipObstacle,
 			bBlockSkillObstacles ? ECR_Block : ECR_Ignore);
@@ -2223,7 +2241,9 @@ void AEnemyShip::OnRep_BundlePoolIdle()
 			{
 				Actor->SetActorTickEnabled(State.bTick);
 				Actor->SetActorEnableCollision(State.bCollision);
-				Actor->SetActorHiddenInGame(State.bHidden || IsStoryGateDormant());
+				// Boarding points check the owner's visibility on each interaction. A temporary
+				// story gate must not leave the invisible query actors hidden after it opens.
+				Actor->SetActorHiddenInGame(State.bHidden || (IsStoryGateDormant() && !Actor->IsA<AShipBoardingPoint>()));
 				for (const auto& Component : State.TickingComponents)
 					if (Component.IsValid()) Component->SetComponentTickEnabled(true);
 				Actor->ForceNetUpdate();

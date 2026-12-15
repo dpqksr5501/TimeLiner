@@ -1,4 +1,4 @@
-#include "ShipAI/EnemyShipLocalSafety.h"
+﻿#include "ShipAI/EnemyShipLocalSafety.h"
 
 #include "Ship.h"
 #include "ShipAttributeSet.h"
@@ -39,7 +39,7 @@ namespace EnemyShipLocalSafety
 		Position += Velocity * Dt;
 	}
 
-	static bool MakeHull(AEnemyShip& Ship, const FEnemyShipNavigationOverrideRequest& Control, FHull& Out)
+	static bool MakeHull(AShip& Ship, const FEnemyShipNavigationOverrideRequest& Control, FHull& Out)
 	{
 		UStaticMeshComponent* Root = Ship.BuoyancyRoot;
 		if (!Root || !Root->GetStaticMesh() || !Root->IsRegistered()) return false;
@@ -194,7 +194,21 @@ namespace EnemyShipLocalSafety
 			}
 			Peers.Add(Peer);
 		}
-		if (Ship.GetNavigationComponent() && Ship.GetNavigationComponent()->GetCurrentState() != ENavalCombatState::Return)
+		if (Ship.GetNavigationComponent() && Ship.GetNavigationComponent()->GetCurrentState() == ENavalCombatState::Return)
+		{
+			// Final home alignment moves a kinematic hull. Include player ships in its
+			// path checks even though they are not registered with the enemy swarm.
+			for (TActorIterator<AShip> It(Ship.GetWorld()); It; ++It)
+			{
+				if (It->IsEnemyShipForEffects() || !It->GetActorEnableCollision() || !It->BuoyancyRoot
+					|| !It->BuoyancyRoot->IsPhysicsCollisionEnabled() || !It->BuoyancyRoot->GetStaticMesh())
+					continue;
+				FHull Peer;
+				if (!MakeHull(**It, {}, Peer)) { bValid = false; return; }
+				Peers.Add(Peer);
+			}
+		}
+		else if (Ship.GetNavigationComponent())
 		{
 			for (TActorIterator<AEnemyShipObstacle> It(Ship.GetWorld()); It; ++It)
 			{
