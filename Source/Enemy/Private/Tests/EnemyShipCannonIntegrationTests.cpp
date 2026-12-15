@@ -1,4 +1,4 @@
-#if WITH_DEV_AUTOMATION_TESTS
+﻿#if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
 
@@ -11,6 +11,7 @@
 #include "GameFramework/PlayerController.h"
 #include "InteractableComponent.h"
 #include "ShipAttributeSet.h"
+#include "ShipBoardingPoint.h"
 #include "ShipAI/EnemyShip.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
@@ -51,12 +52,27 @@ bool FEnemyShipCannonIntegrationTest::RunTest(const FString& Parameters)
 	PlayerController->Possess(PlayerCharacter);
 	TestFalse(TEXT("Enemy ship rejects player helm control"), EnemyShip->AllowsPlayerHelmControl());
 	TestFalse(TEXT("Enemy ship rejects player cannon control"), EnemyShip->AllowsPlayerCannonControl());
-	TestFalse(TEXT("Enemy ship rejects player sea boarding"), EnemyShip->AllowsPlayerBoarding());
-	const FVector BeforeBoardingLocation = PlayerCharacter->GetActorLocation();
+	TestTrue(TEXT("Sea boarding does not require defeating the crew"), EnemyShip->AllowsPlayerBoarding());
 	EnemyShip->BoardFromSea(PlayerCharacter);
 	TestTrue(
-		TEXT("Rejected sea boarding does not teleport the player"),
-		PlayerCharacter->GetActorLocation().Equals(BeforeBoardingLocation));
+		TEXT("Sea boarding uses the shared arrival marker on a meshless fixture"),
+		PlayerCharacter->GetActorLocation().Equals(EnemyShip->GetBoardingArrivalPoint()->GetComponentLocation(), 0.1));
+	TestTrue(TEXT("Sea boarding preserves character possession"), PlayerController->GetPawn() == PlayerCharacter);
+	TestNull(TEXT("Sea boarding leaves the helm unoccupied"), EnemyShip->GetRidingPlayer());
+
+	TArray<AShipBoardingPoint*> Points;
+	for (const UChildActorComponent* Slot : TInlineComponentArray<UChildActorComponent*>(EnemyShip))
+		if (auto* Point = Cast<AShipBoardingPoint>(Slot->GetChildActor())) Points.Add(Point);
+	TestEqual(TEXT("Enemy hull has two boarding sides"), Points.Num(), 2);
+	for (int32 Cycle = 0; Cycle < 2; ++Cycle)
+	{
+		EnemyShip->SetBundlePoolIdle(true);
+		for (const auto* Point : Points)
+			TestFalse(TEXT("Pooled ship cannot offer boarding"), Point->IsBoardingAvailable(Point->GetActiveBoardingInteractable()));
+		EnemyShip->SetBundlePoolIdle(false);
+		for (const auto* Point : Points)
+			TestTrue(TEXT("Reactivated ship offers boarding again"), Point->IsBoardingAvailable(Point->GetActiveBoardingInteractable()));
+	}
 
 	AddExpectedError(
 		TEXT("player helm control is disabled"),

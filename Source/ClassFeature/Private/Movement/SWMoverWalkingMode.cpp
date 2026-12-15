@@ -1,4 +1,4 @@
-#include "Movement/SWMoverWalkingMode.h"
+﻿#include "Movement/SWMoverWalkingMode.h"
 
 #include "BasePlayer.h"
 #include "Components/CapsuleComponent.h"
@@ -11,6 +11,7 @@
 #include "MoveLibrary/FloorQueryUtils.h"
 #include "MoveLibrary/MoverBlackboard.h"
 #include "MoveLibrary/MovementUtils.h"
+#include "ShipBoardingPoint.h"
 #include "UObject/UnrealType.h"
 
 namespace
@@ -34,24 +35,48 @@ const FName USWMoverMountedMode::ModeName(TEXT("Mounted"));
 
 bool FSWMoverMountEffect::ApplyMovementEffect(FApplyMovementEffectParams& Params, FMoverSyncState& Output)
 {
-	if (bMount && !Base.IsValid())
+	// A destroyed boarding target must not teleport a swimmer to stale world coordinates.
+	// Preserve the world-space exit fallback when a mounted station disappears.
+	const bool bLeavingStation = Params.StartState && Params.StartState->SyncState.MovementMode == USWMoverMountedMode::ModeName;
+	if ((bMount && !Base.IsValid()) || (!bLeavingStation && TargetFrame.IsStale()))
 	{
 		return false;
 	}
 
 	const USceneComponent* Frame = TargetFrame.Get();
-	const FTransform Target = Frame ? RelativeTarget * Frame->GetComponentTransform() : WorldTarget;
+	FTransform Target = Frame ? RelativeTarget * Frame->GetComponentTransform() : WorldTarget;
+	FHitResult DeckHit;
+	if (const AShip* Ship = bMount ? nullptr : SWShipBoarding::GetArrivalShip(Frame))
+	{
+		const ACharacter* Character = Cast<ACharacter>(Params.UpdatedComponent->GetOwner());
+		if (!Character || !SWShipBoarding::ResolveLanding(*Ship, *Character, Target, DeckHit))
+		{
+			return false;
+		}
+	}
 	Params.UpdatedComponent->SetWorldLocationAndRotation(Target.GetLocation(), Target.GetRotation(),
 		false, nullptr, ETeleportType::TeleportPhysics);
 	auto& State = Output.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
 	State.SetTransforms_WorldSpace(Target.GetLocation(), Target.Rotator(), FVector::ZeroVector, FVector::ZeroVector,
-		bMount ? Base.Get() : nullptr);
+		bMount ? Base.Get() : DeckHit.GetComponent());
 	State.MoveDirectionIntent = FVector::ZeroVector;
 	Output.MovementMode = bMount ? USWMoverMountedMode::ModeName : (Frame ? DefaultModeNames::Walking : DefaultModeNames::Falling);
 
 	UMoverBlackboard* Blackboard = Params.MoverComp->GetSimBlackboard_Mutable();
-	Blackboard->Invalidate(CommonBlackboard::LastFloorResult);
-	Blackboard->Invalidate(CommonBlackboard::LastFoundDynamicMovementBase);
+	if (DeckHit.IsValidBlockingHit())
+	{
+		FFloorCheckResult Floor;
+		Floor.SetFromSweep(DeckHit, SWShipBoarding::FloorClearance, true);
+		FRelativeBaseInfo BaseInfo;
+		BaseInfo.SetFromFloorResult(Floor, Target.GetLocation(), Params.MoverComp->GetUpDirection());
+		Blackboard->Set(CommonBlackboard::LastFloorResult, Floor);
+		Blackboard->Set(CommonBlackboard::LastFoundDynamicMovementBase, BaseInfo);
+	}
+	else
+	{
+		Blackboard->Invalidate(CommonBlackboard::LastFloorResult);
+		Blackboard->Invalidate(CommonBlackboard::LastFoundDynamicMovementBase);
+	}
 	return true;
 }
 

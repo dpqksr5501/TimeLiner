@@ -2,6 +2,7 @@
 
 
 #include "Ship.h"
+#include "ShipBoardingPoint.h"
 #include "Development/SWDevelopmentOptions.h"
 #include "WeaponInputAbilitySystemComponent.h"
 #include "MountedDamageUserInterface.h"
@@ -366,9 +367,9 @@ AShip::AShip()
 		// Keep deck collision as a kinematic follower instead of welding it into
 		// the network-predicted buoyancy body and changing mass/inertia.
 		DeckMesh->BodyInstance.bAutoWeld = false;
+		// ShipDeck already specifies WorldDynamic. SetCollisionObjectType clears the profile name.
 		DeckMesh->SetCollisionProfileName(TEXT("ShipDeck"));
 		DeckMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
-		DeckMesh->SetCollisionObjectType(ECC_WorldDynamic);
 		DeckMesh->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
 		DeckMesh->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
 		DeckMesh->SetCollisionResponseToChannel(ECC_Arrow, ECR_Block);
@@ -616,7 +617,6 @@ void AShip::BeginPlay()
 		}
 		DeckMesh->SetCollisionProfileName(TEXT("ShipDeck"));
 		DeckMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
-		DeckMesh->SetCollisionObjectType(ECC_WorldDynamic);
 		DeckMesh->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
 		DeckMesh->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
 		DeckMesh->SetCollisionResponseToChannel(ECC_Arrow, ECR_Block);
@@ -3304,7 +3304,8 @@ void AShip::BoardFromSea(AActor* Interactor)
 
 void AShip::BoardFromSeaAt(AActor* Interactor, USceneComponent* Destination)
 {
-	if (!HasAuthority() || !AllowsPlayerBoarding() || !IsValid(Interactor) || Interactor->GetWorld() != GetWorld())
+	if (!HasAuthority() || !AllowsPlayerBoarding() || IsSinking() || IsHidden() || !GetActorEnableCollision()
+		|| !IsValid(Interactor) || Interactor->GetWorld() != GetWorld())
 	{
 		return;
 	}
@@ -3312,20 +3313,36 @@ void AShip::BoardFromSeaAt(AActor* Interactor, USceneComponent* Destination)
 	FVector Location = Destination ? Destination->GetComponentLocation() : GetActorLocation() + FVector(0, 0, 200);
 	const float Yaw = Destination ? Destination->GetComponentRotation().Yaw : GetActorRotation().Yaw;
 	const FRotator Rotation(0, Yaw, 0);
-	if (!GetWorld()->FindTeleportSpot(Interactor, Location, Rotation))
+	auto* Rider = Cast<IMountedDamageUserInterface>(Interactor);
+	const bool bMover = Rider && Rider->UsesMoverMounts();
+	ACharacter* Character = Cast<ACharacter>(Interactor);
+	// Mover resolves the landing later, when the ship and other passengers may have moved.
+	const bool bDeckArrival = Character && SWShipBoarding::GetArrivalShip(Destination) == this;
+	if (bDeckArrival && !bMover)
+	{
+		FTransform Target(Rotation, Location);
+		FHitResult DeckHit;
+		if (!SWShipBoarding::ResolveLanding(*this, *Character, Target, DeckHit))
+		{
+			UE_LOG(LogTemp, Warning, TEXT("No walkable sea boarding destination on %s for %s."), *GetName(), *Character->GetName());
+			return;
+		}
+		Location = Target.GetLocation();
+	}
+	else if (!bDeckArrival && !GetWorld()->FindTeleportSpot(Interactor, Location, Rotation))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("No clear sea boarding destination on %s for %s."),
 			*GetName(), *GetNameSafe(Interactor));
 		return;
 	}
 
-	if (auto* Rider = Cast<IMountedDamageUserInterface>(Interactor); Rider && Rider->UsesMoverMounts())
+	if (bMover)
 	{
 		Rider->QueueMountedMove(nullptr, nullptr, Destination, FTransform(Rotation, Location));
 	}
 	else if (Interactor->TeleportTo(Location, Rotation))
 	{
-		if (ACharacter* Character = Cast<ACharacter>(Interactor))
+		if (Character)
 		{
 			Character->GetCharacterMovement()->StopMovementImmediately();
 			Character->GetCharacterMovement()->SetMovementMode(MOVE_Walking);

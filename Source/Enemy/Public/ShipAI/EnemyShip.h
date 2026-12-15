@@ -1,4 +1,4 @@
-// Fill out your copyright notice in the Description page of Project Settings.
+﻿// Fill out your copyright notice in the Description page of Project Settings.
 
 #pragma once
 
@@ -120,7 +120,6 @@ public:
 	virtual bool IsFinalBossSquadForDeckContent() const override { return IsFinalBossSquadShip(); }
 	virtual void RefreshStoryGateOwnedActors() override;
 	virtual bool AllowsPlayerCannonControl() const override { return false; }
-	virtual bool AllowsPlayerBoarding() const override { return false; }
 	virtual bool AllowsPlayerAnchorControl(AActor* Interactor = nullptr) const override;
 	virtual float GetCannonCooldownMultiplier() const override;
 	virtual float GetIncomingDamageMultiplier() const override;

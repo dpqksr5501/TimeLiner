@@ -1,4 +1,4 @@
-#if WITH_DEV_AUTOMATION_TESTS
+﻿#if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
 
@@ -6,7 +6,7 @@
 #include "Engine/World.h"
 #include "Engine/StaticMesh.h"
 #include "ShipAI/EnemyShipLocalSafety.h"
-#include "Components/BoxComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "CollisionChannels.h"
 #include "AbilitySystemComponent.h"
 #include "ShipAttributeSet.h"
@@ -30,7 +30,7 @@
 
 namespace EnemyShipInfrastructureTests
 {
-    bool ConfigureSafetyHull(AEnemyShip* Ship)
+    bool ConfigureSafetyHull(AShip* Ship)
     {
         UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
         if (!Ship || !Cube || !Ship->BuoyancyRoot->SetStaticMesh(Cube)) return false;
@@ -384,13 +384,16 @@ bool FEnemyShipDeterministicAvoidanceTest::RunTest(const FString& Parameters)
 	Second->SquadID = TEXT("AvoidanceTest");
 	// Exercise collision presentation before starting the combat fixture. Idle
 	// notifications intentionally retire the encounter and clear its target.
-	UBoxComponent* TestHull = NewObject<UBoxComponent>(First, TEXT("TestShipHull"));
-	TestHull->SetCollisionProfileName(TEXT("ShipHullPhysics"));
-	TestHull->RegisterComponent();
+	// Native test ships need the hull profile authored on both production blueprints.
+	UStaticMeshComponent* TestHull = First->BuoyancyRoot;
+	for (UStaticMeshComponent* Hull : {TestHull, Second->BuoyancyRoot, Target->BuoyancyRoot})
+		Hull->SetCollisionProfileName(TEXT("ShipHullPhysics"));
 	First->GetNavigationComponent()->OnNavigationStateChanged.Broadcast(
 		ENavalCombatState::Approach, ENavalCombatState::Idle);
-	TestEqual(TEXT("Idle ship ignores other ship hulls"),
-		TestHull->GetCollisionResponseToChannel(ECC_ShipHull), ECR_Ignore);
+	TestEqual(TEXT("Idle ship blocks other ship hulls"),
+		TestHull->GetCollisionResponseToChannel(ECC_ShipHull), ECR_Block);
+	TestEqual(TEXT("Two idle enemy hulls block each other"),
+		TestHull->GetCollisionResponseToComponent(Second->BuoyancyRoot), ECR_Block);
 	TestEqual(TEXT("Idle ship still blocks skill obstacles"),
 		TestHull->GetCollisionResponseToChannel(ECC_EnemyShipObstacle), ECR_Block);
 	First->GetNavigationComponent()->OnNavigationStateChanged.Broadcast(
@@ -401,8 +404,10 @@ bool FEnemyShipDeterministicAvoidanceTest::RunTest(const FString& Parameters)
 		TestHull->GetCollisionResponseToChannel(ECC_EnemyShipObstacle), ECR_Block);
 	First->GetNavigationComponent()->OnNavigationStateChanged.Broadcast(
 		ENavalCombatState::Approach, ENavalCombatState::Return);
-	TestEqual(TEXT("Returning ship ignores other ship hulls"),
-		TestHull->GetCollisionResponseToChannel(ECC_ShipHull), ECR_Ignore);
+	TestEqual(TEXT("Returning ship blocks other ship hulls"),
+		TestHull->GetCollisionResponseToChannel(ECC_ShipHull), ECR_Block);
+	TestEqual(TEXT("Returning ship and player hull block each other"),
+		TestHull->GetCollisionResponseToComponent(Target->BuoyancyRoot), ECR_Block);
 	TestEqual(TEXT("Returning ship ignores skill obstacles"),
 		TestHull->GetCollisionResponseToChannel(ECC_EnemyShipObstacle), ECR_Ignore);
 	First->GetNavigationComponent()->OnNavigationStateChanged.Broadcast(
@@ -510,6 +515,26 @@ bool FEnemyShipDeterministicAvoidanceTest::RunTest(const FString& Parameters)
 		TEXT("Returning ship still protects against the overlapping stopped hull"),
 		First->GetNavigationComponent()->IsAvoidanceManeuverActive());
     TestEqual(TEXT("Returning ship cannot drive through an overlapping hull"), First->GetCurrentMoveInput(), 0.0f);
+
+	// The last part of a return is kinematic. Player ships are not in the AI swarm.
+	Second->SetActorLocation(FirstHome + FVector(0, 30000, 0));
+	if (!TestTrue(TEXT("Player ship has a physical hull"), EnemyShipInfrastructureTests::ConfigureSafetyHull(Target))) return false;
+	const FTransform Start = First->GetActorTransform();
+	FTransform End = Start;
+	End.AddToTranslation(FVector(-2000, 0, 0));
+	Target->SetActorLocation(End.GetLocation());
+	const auto Blocked = EnemyShipLocalSafety::FQuery(*First, {}).CheckTransform(Start, End);
+	TestTrue(TEXT("Player ship blocks final return alignment"),
+		!Blocked.bSafe && Blocked.Threat == EnemyShipLocalSafety::EThreat::Ship && Blocked.Actor.Get() == Target);
+	Target->SetActorEnableCollision(false);
+	TestTrue(TEXT("A disabled hull cannot obstruct alignment"),
+		EnemyShipLocalSafety::FQuery(*First, {}).CheckTransform(Start, End).bSafe);
+	Target->SetActorEnableCollision(true);
+	TestFalse(TEXT("Reactivating the same player hull blocks the route again"),
+		EnemyShipLocalSafety::FQuery(*First, {}).CheckTransform(Start, End).bSafe);
+	Target->SetActorLocation(FirstHome + FVector(0, -30000, 0));
+	TestTrue(TEXT("Alignment resumes when the player clears the route"),
+		EnemyShipLocalSafety::FQuery(*First, {}).CheckTransform(Start, End).bSafe);
 
 	return true;
 }
