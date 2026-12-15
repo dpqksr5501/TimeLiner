@@ -1,8 +1,8 @@
 # `wonkii` 작업 현황 및 문서 목차
 
 - **작성자**: `wonkii`
-- **작성일 / 최종 갱신**: `2026-12-11` / `2026-12-12`
-- **기준 브랜치 / 커밋**: `jwj-gamebuild` (`b7ce3597`)
+- **작성일 / 최종 갱신**: `2026-12-11` / `2026-12-14`
+- **기준 브랜치 / 커밋**: `jwj-gamebuild` (`405f4f67`)
 - **상태**: `완료`
 - **관련 경로**: [`AGENTS.md`](../../../AGENTS.md), [공용 문서 안내](../../README.md)
 
@@ -21,6 +21,7 @@
 
 | 문서 | 상태 | 최종 갱신 |
 | --- | --- | --- |
+| [Unreal MCP와 Codex 로컬 연동](impl/Unreal_MCP_Codex_Setup_2026-12-13.md) | 완료 | 2026-12-14 |
 | [Dedicated Server 조타 Network Physics 수정](impl/DedicatedServer_Helm_NetworkPhysics_Fix_2026-12-12.md) | 완료 | 2026-12-12 |
 
 ## 작업 로그
