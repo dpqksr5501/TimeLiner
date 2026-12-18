@@ -1,4 +1,4 @@
-#include "BossAI/BossBasicAttackSet.h"
+﻿#include "BossAI/BossBasicAttackSet.h"
 
 #include "AbilitySystemComponent.h"
 #include "Animation/AnimMontage.h"
@@ -17,7 +17,8 @@ const FBossBasicAttackEntry* UBossBasicAttackSet::FindAttack(const FName AttackI
 const FBossBasicAttackEntry* UBossBasicAttackSet::SelectAttack(
 	const UAbilitySystemComponent* AbilitySystem,
 	const FName PreviousAttackId,
-	const float RandomFraction) const
+	const float RandomFraction,
+	const float TargetDistanceInWeaponRanges) const
 {
 	TArray<const FBossBasicAttackEntry*> EligibleAttacks;
 	float TotalWeight = 0.0f;
@@ -26,7 +27,9 @@ const FBossBasicAttackEntry* UBossBasicAttackSet::SelectAttack(
 		const bool bOnCooldown = AbilitySystem
 			&& Entry.IndividualCooldownTag.IsValid()
 			&& AbilitySystem->HasMatchingGameplayTag(Entry.IndividualCooldownTag);
-		if (!Entry.AttackMontage || Entry.SelectionWeight <= 0.0f || bOnCooldown)
+		const bool bOutsideCloseRange = Entry.CloseRangeFraction > 0.f
+			&& TargetDistanceInWeaponRanges > Entry.CloseRangeFraction;
+		if (!Entry.AttackMontage || Entry.SelectionWeight <= 0.0f || bOnCooldown || bOutsideCloseRange)
 		{
 			continue;
 		}
@@ -40,6 +43,11 @@ const FBossBasicAttackEntry* UBossBasicAttackSet::SelectAttack(
 		{
 			return Entry && Entry->AttackId == PreviousAttackId;
 		});
+	}
+
+	if (EligibleAttacks.ContainsByPredicate([](const FBossBasicAttackEntry* Entry) { return Entry->CloseRangeFraction > 0.f; }))
+	{
+		EligibleAttacks.RemoveAll([](const FBossBasicAttackEntry* Entry) { return Entry->CloseRangeFraction <= 0.f; });
 	}
 
 	for (const FBossBasicAttackEntry* Entry : EligibleAttacks)
@@ -92,6 +100,12 @@ EDataValidationResult UBossBasicAttackSet::IsDataValid(FDataValidationContext& C
 		{
 			Context.AddError(FText::FromString(
 				FString::Printf(TEXT("Boss basic attack '%s' cooldown tag and duration must be configured together."), *Entry.AttackId.ToString())));
+			Result = EDataValidationResult::Invalid;
+		}
+		if (!FMath::IsFinite(Entry.CloseRangeFraction) || Entry.CloseRangeFraction < 0.f || Entry.CloseRangeFraction > 1.f)
+		{
+			Context.AddError(FText::FromString(
+				FString::Printf(TEXT("Boss basic attack '%s' needs a close-range fraction between zero and one."), *Entry.AttackId.ToString())));
 			Result = EDataValidationResult::Invalid;
 		}
 		if (Entry.bUseTimedHitScanWindow

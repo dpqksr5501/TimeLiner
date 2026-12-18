@@ -119,6 +119,10 @@ Common point requirements include:
 
 Dash additionally uses path/corridor validity rules. Once committed, DashSlash freezes its HostShip-local path so gameplay movement and path/telegraph cues use the same immutable endpoints.
 
+After a Chain Vanish reveal where a melee attack cannot start, the next relocation first searches behind the locked target and can use a lateral position. A follow-up candidate needs current deck evidence, the same walk surface as the target, free placement, weapon reach and an unobstructed melee line. The ability still validates reach and line of sight again after the reveal.
+
+The Rogue faces its locked target again when the reveal attack starts. Committed melee attacks hold that facing against AI focus updates until the action ends. The movement base can still carry the boss as the deck turns.
+
 `LinkedWaypointIds` are reserved for future point-to-point traversal; current boss mobility searches eligible combat points directly.
 
 ### Source Consistency Note
@@ -159,6 +163,10 @@ This allows each ability sequence to use no Strafe, pre-Strafe, post-Strafe, or 
 - The server/GAS remains authoritative for whether activation actually succeeds.
 
 ### Movement Speed
+
+- Ship bosses taper input over the final deck-route segment using remaining distance and braking capacity. A route inside its acceptance radius waits for the boss to settle before returning success. Existing route timeouts and target and obstruction checks still apply.
+- The melee bosses share `ABP_ShipBoss_Melee`. It and `ABP_T1Boss_Rifle` use inertialization for Idle ↔ Walk/Run before the cached locomotion pose reaches combat slots and foot IK. The authored montage and hit-notify paths are downstream.
+- The Rogue and Samurai combat trees use `BPGA_SpeedUp` from their starting abilities when their existing movement-speed branch is available.
 Base locomotion speed and temporary GAS speed modifiers should remain separate:
 - Base locomotion is selected by AI movement state/task.
 - Temporary buffs modify the relevant attribute.

@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "CoreMinimal.h"
 #include "GAS/Ability/Boss/BossGameplayAbility.h"
 #include "BossAI/GunnerBossCombatData.h"
@@ -34,6 +34,8 @@ private:
 	void FireShot();
 	void BeginRecovery();
 	void CompleteAttack();
+	UFUNCTION()
+	void HandleMontageInterrupted();
 	void Finish(bool bCancelled);
 	void JumpMontage(FName Section);
 	void Schedule(void (UGA_BossGunAttack::*Callback)(), double Deadline);
@@ -48,6 +50,7 @@ private:
 	int32 ShotsFired = 0;
 	bool bFiredCurrentStep = false;
 	bool bCommitted = false;
+	bool bFeint = false;
 	EBossGunAimPhase Phase = EBossGunAimPhase::Hidden;
 	double PreparationEnd = 0.;
 	float PhaseStart = 0.f;

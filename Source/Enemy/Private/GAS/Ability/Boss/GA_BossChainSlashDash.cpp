@@ -1,4 +1,4 @@
-#include "GAS/Ability/Boss/GA_BossChainSlashDash.h"
+﻿#include "GAS/Ability/Boss/GA_BossChainSlashDash.h"
 
 #include "AbilitySystemComponent.h"
 #include "AI/PointSelectionFailure.h"
@@ -106,6 +106,7 @@ void UGA_BossChainSlashDash::ActivateAbility(const FGameplayAbilitySpecHandle Ha
 		return;
 	}
 	if (!CommitAbility(Handle, ActorInfo, ActivationInfo)) { FinishSequence(true); return; }
+	Boss->FaceAttackTarget(Target);
 	StartNextStep();
 }
 

@@ -1,4 +1,4 @@
-#include "GAS/Ability/GA_RangedEnemyAttack.h"
+﻿#include "GAS/Ability/GA_RangedEnemyAttack.h"
 
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Abilities/Tasks/AbilityTask_WaitGameplayEvent.h"
@@ -26,6 +26,7 @@ UGA_RangedEnemyAttack::UGA_RangedEnemyAttack()
 	RangedAbilityTags.AddTag(GameplayAbility_InterruptibleByHit);
 	SetAssetTags(RangedAbilityTags);
 	ActivationBlockedTags.AddTag(State_Damaged);
+	ActivationBlockedTags.AddTag(State_Boss_Busy);
 }
 
 bool UGA_RangedEnemyAttack::CanActivateAbility(const FGameplayAbilitySpecHandle Handle,
@@ -283,6 +284,19 @@ bool UGA_RangedEnemyAttack::FireProjectile()
 		if (DeckCombat.IsValid()) DeckCombat->RecordFailure(DeckAttackAttempt,
 			SnapshotResult == ERangedShotSnapshotResult::MissingAttackOrigin ? EDeckAttackOutcome::InvalidSetup : EDeckAttackOutcome::TargetInvalid);
 		return false;
+	}
+
+	// Deck archers turn via character movement. If the target crossed behind the
+	// pose during the draw, finish this attempt without a backwards projectile.
+	if (DeckCombat.IsValid())
+	{
+		const FVector Forward = CachedEnemy->GetActorForwardVector().GetSafeNormal2D();
+		const FVector ToTarget = (AimLocation - ArrowSpawnTransform.GetLocation()).GetSafeNormal2D();
+		if (FVector::DotProduct(Forward, ToTarget) < 0.35)
+		{
+			DeckCombat->RecordFailure(DeckAttackAttempt, EDeckAttackOutcome::TargetInvalid);
+			return false;
+		}
 	}
 
 	FProjectileShotInput Input;

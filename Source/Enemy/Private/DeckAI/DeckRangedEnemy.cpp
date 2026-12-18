@@ -1,8 +1,9 @@
-#include "DeckAI/DeckRangedEnemy.h"
+﻿#include "DeckAI/DeckRangedEnemy.h"
 #include "Movement/SWMovementBase.h"
 #include "ShipAI/EnemyShipDiagnostics.h"
 
 #include "AbilitySystemComponent.h"
+#include "BaseGameplayTags.h"
 #include "AI/BaseAIController.h"
 #include "AIController.h"
 #include "BrainComponent.h"
@@ -51,6 +52,7 @@ bool ADeckEnemy::CanMoveOnDeck() const
 {
 	const auto* Host = GetDeckHostShip();
 	return HasAuthority() && !bAwaitingSnapshotCompletion && bPoolActive && !bDeathHandled
+		&& !GetAbilitySystemComponent()->HasMatchingGameplayTag(State_Boss_Busy)
 		&& IsValid(Host) && Host->CanDeployDeckEnemies();
 }
 

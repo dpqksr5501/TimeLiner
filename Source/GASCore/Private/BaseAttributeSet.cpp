@@ -1,4 +1,4 @@
-// Fill out your copyright notice in the Description page of Project Settings.
+﻿// Fill out your copyright notice in the Description page of Project Settings.
 
 
 #include "BaseAttributeSet.h"
@@ -100,6 +100,10 @@ bool UBaseAttributeSet::PreGameplayEffectExecute(FGameplayEffectModCallbackData&
 		{
 			return false;
 		}
+		if (Data.EvaluatedData.Magnitude > 0.f)
+			if (auto* Target = Cast<IIncomingDamageMultiplierInterface>(ASC->GetAvatarActor()))
+				if (Target->BlockIncomingDamage(Data.EffectSpec.GetContext(), Data.EffectSpec.GetPeriod() > 0.f))
+					return false;
 	}
 
 	// Direct health damage must also respect master's invulnerability handling.

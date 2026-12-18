@@ -1,4 +1,4 @@
-#include "Task/BTT_ActivateBossAbility.h"
+﻿#include "Task/BTT_ActivateBossAbility.h"
 
 #include "AbilitySystemComponent.h"
 #include "Abilities/GameplayAbility.h"
@@ -12,6 +12,7 @@
 #include "AIController.h"
 #include "GAS/Ability/Boss/BossGameplayAbility.h"
 #include "GAS/Ability/Boss/GA_BossBasicAttack.h"
+#include "GAS/Ability/Boss/GA_BossDeckPattern.h"
 #include "Weapon/BaseWeapon.h"
 #include "Weapon/BaseWeaponComponent.h"
 
@@ -54,6 +55,11 @@ const FGameplayAbilitySpec* UBTT_ActivateBossAbility::FindAbilitySpec(
 	// the legacy generic basic attack still granted by the physical sword.
 	if (AbilityAssetTag == GameplayAbility_BasicAttack)
 	{
+		const auto* Patterns = Boss->GetDeckPatterns();
+		FDeckWalkLocation Floor;
+		if (const auto* Pattern = AbilitySystem.FindAbilitySpecFromClass(UGA_BossDeckPattern::StaticClass());
+			Pattern && Patterns->ChooseSamurai(Floor) != EBossDeckPattern::None)
+			return Pattern;
 		for (const FGameplayAbilitySpec& Spec : AbilitySystem.GetActivatableAbilities())
 		{
 			if (Spec.Ability && Spec.Ability->IsA<UGA_BossBasicAttack>()

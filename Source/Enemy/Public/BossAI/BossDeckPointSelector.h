@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "DeckAI/DeckWalkTypes.h"
@@ -98,6 +98,9 @@ public:
 		EBossDestinationRelation Relation,
 		const FBossDestinationSelectionSettings& Settings,
 		FDeckWalkLocation& OutLocation);
+
+	static bool SelectVanishFollowUp(AEnemyShip* HostShip, AShipBossEnemy* Boss, AActor* Target,
+		const FBossDestinationSelectionSettings& Settings, float AttackRangeInset, FDeckWalkLocation& Out);
 
 	UFUNCTION(BlueprintPure, Category = "Boss|Point")
 	static bool IsPointBehindTarget(

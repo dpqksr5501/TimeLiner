@@ -1,12 +1,10 @@
-#include "GAS/Ability/Boss/GA_BossGunAttack.h"
+﻿#include "GAS/Ability/Boss/GA_BossGunAttack.h"
 #include "BossAI/GunnerBossEnemy.h"
 #include "BossAI/GunnerBossTags.h"
 #include "BossAI/BossGunCombatComponent.h"
 #include "AbilitySystemComponent.h"
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "BaseGameplayTags.h"
-#include "AbilitySystemBlueprintLibrary.h"
-#include "Components/CombatHitResolverComponent.h"
 #include "TimerManager.h"
 
 UGA_BossGunAttack::UGA_BossGunAttack()
@@ -56,6 +54,7 @@ void UGA_BossGunAttack::ActivateAbility(const FGameplayAbilitySpecHandle Handle,
 	if (!Boss || !Boss->CombatData || !Boss->GunCombat) { Finish(true); return; }
 	Combat = Boss->GunCombat;
 	AttackTarget = Boss->GetBossCombatTarget();
+	bFeint = !IsBurst() && Combat->NextAction() == UBossGunCombatComponent::EAction::Feint;
 	Pattern = IsBurst() ? Boss->CombatData->Burst : Boss->CombatData->Basic;
 	ShotCount = IsBurst() ? Boss->CombatData->BurstShotCount : 1;
 	ImpactGameplayCueTag = Boss->CombatData->ImpactCue;
@@ -66,7 +65,10 @@ void UGA_BossGunAttack::ActivateAbility(const FGameplayAbilitySpecHandle Handle,
 	{
 		MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, TEXT("GunnerAttack"),
 			Pattern.Montage, Pattern.MontagePlayRate, Pattern.PrepareSection);
-		if (MontageTask) MontageTask->ReadyForActivation();
+		if (!MontageTask) { Finish(true); return; }
+		MontageTask->OnInterrupted.AddDynamic(this, &ThisClass::HandleMontageInterrupted);
+		MontageTask->OnCancelled.AddDynamic(this, &ThisClass::HandleMontageInterrupted);
+		MontageTask->ReadyForActivation();
 		if (!IsActive()) return;
 		if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
 		{
@@ -76,6 +78,7 @@ void UGA_BossGunAttack::ActivateAbility(const FGameplayAbilitySpecHandle Handle,
 	}
 	GetWorld()->GetTimerManager().SetTimer(AimTimer, this, &UGA_BossGunAttack::UpdateAim,
 		Boss->CombatData->AimUpdateInterval, true);
+	UE_LOG(LogTemp, Verbose, TEXT("[Commander] %s"), IsBurst() ? TEXT("Burst") : bFeint ? TEXT("Feint") : TEXT("Single"));
 	BeginPreparation();
 }
 
@@ -116,6 +119,10 @@ void UGA_BossGunAttack::BeginLock()
 	if (!Combat->LockAim(AttackId, AttackTarget)) { Finish(true); return; }
 	Phase = EBossGunAimPhase::Locked;
 	PhaseStart = GetWorld()->GetTimeSeconds();
+	// A stalled server frame must never consume the entire dodge window.
+	const AGunnerBossEnemy* OwnerBoss = Cast<AGunnerBossEnemy>(GetAvatarActorFromActorInfo());
+	if (OwnerBoss && OwnerBoss->CombatData && OwnerBoss->CombatData->bCommanderPatterns)
+		PreparationEnd = FMath::Max<double>(PreparationEnd, PhaseStart + FMath::Max(0.f, Pattern.LockTime - 0.05f));
 	PhaseEnd = PreparationEnd;
 	UpdateAim();
 	if (IsActive()) Schedule(&UGA_BossGunAttack::FireShot, PreparationEnd);
@@ -126,6 +133,15 @@ void UGA_BossGunAttack::UpdateAim()
 	if (!IsActive()) return;
 	if (!Combat || !Combat->OwnsAttack(AttackId) || !Combat->IsRuntimeValid(AttackTarget)) { Finish(true); return; }
 	if (Phase != EBossGunAimPhase::Tracking && Phase != EBossGunAimPhase::Locked) return;
+	// Fake telegraph only. Never jump the montage, open damage or reset the server shot timer.
+	const float Now = GetWorld()->GetTimeSeconds();
+	const float FadeOut = PhaseEnd - 0.48f;
+	if (bFeint && Phase == EBossGunAimPhase::Tracking && Now >= FadeOut - 0.4f && Now < FadeOut)
+	{
+		if (!Combat->UpdateAim(AttackId, AttackTarget, EBossGunAimPhase::Feint, FadeOut - 0.4f, FadeOut, FadeOut))
+			Finish(true);
+		return;
+	}
 	if (!Combat->UpdateAim(AttackId, AttackTarget, Phase, PhaseStart, PhaseEnd, PreparationEnd)) Finish(true);
 }
 
@@ -138,15 +154,9 @@ void UGA_BossGunAttack::FireShot()
 	FVector Start, End;
 	// New damage spec/window per shot permits the next burst shot to hit the same player.
 	if (!Combat->BuildShot(AttackId, Hit, Start, End) || !PrepareStrengthAttack(Pattern.DamageCoefficient)) { Finish(true); return; }
-	if (Hit.bBlockingHit && Combat->IsLiveTarget(Hit.GetActor()))
-	{
-		// The authoritative gun trace already checked all cover on the configured channel.
-		// Do not apply a second, differently filtered world-static occlusion policy.
-		if (auto* Resolver = GetAvatarActorFromActorInfo()->FindComponentByClass<UCombatHitResolverComponent>())
-			Resolver->ResolveHit(UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(Hit.GetActor()), Hit, true, false, false);
-	}
-	if (!IsActive() || !Combat->OwnsAttack(AttackId)) return;
-	Combat->ShowShot(AttackId, Start, End, Hit);
+	Combat->ResolvePreparedShot(AttackId, Start, End, Hit);
+	if (!IsActive() || !Combat || !Combat->OwnsAttack(AttackId)) return;
+	Combat->RecordShot(ShotsFired == 0);
 	++ShotsFired;
 	if (Pattern.Montage && !Pattern.FireSection.IsNone())
 		if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
@@ -174,6 +184,8 @@ void UGA_BossGunAttack::BeginRecovery()
 }
 
 void UGA_BossGunAttack::CompleteAttack() { Finish(false); }
+void UGA_BossGunAttack::HandleMontageInterrupted() { Finish(true); }
+
 void UGA_BossGunAttack::Finish(bool bCancelled)
 {
 	if (IsActive()) EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, bCancelled);
@@ -186,6 +198,11 @@ void UGA_BossGunAttack::EndAbility(const FGameplayAbilitySpecHandle Handle, cons
 	{
 		GetWorld()->GetTimerManager().ClearTimer(PhaseTimer);
 		GetWorld()->GetTimerManager().ClearTimer(AimTimer);
+	}
+	if (MontageTask)
+	{
+		MontageTask->OnInterrupted.RemoveAll(this);
+		MontageTask->OnCancelled.RemoveAll(this);
 	}
 	if (Combat) Combat->FinishAttack(AttackId, bCommitted ? Pattern.PostAttackGap : 0.f, bWasCancelled);
 	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo(); ASC && ASC->GetAnimatingAbility() == this)

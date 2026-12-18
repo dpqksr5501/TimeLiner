@@ -1,5 +1,6 @@
-#include "BossAI/BossDeckPointSelector.h"
+﻿#include "BossAI/BossDeckPointSelector.h"
 
+#include "BossAI/BossAttackPositionLibrary.h"
 #include "BossAI/ShipBossEnemy.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -10,6 +11,46 @@
 #include "GameFramework/Character.h"
 #include "GAS/Tasks/BossTargetSnapshotTypes.h"
 #include "ShipAI/EnemyShip.h"
+
+bool UBossDeckPointSelector::SelectVanishFollowUp(AEnemyShip* Ship, AShipBossEnemy* Boss, AActor* Target,
+	const FBossDestinationSelectionSettings& Settings, float AttackRangeInset, FDeckWalkLocation& Out)
+{
+	Out = FDeckWalkLocation();
+	const UDeckWalkAreaComponent* Area = Ship ? Ship->GetDeckWalkAreaComponent() : nullptr;
+	const UStaticMeshComponent* Frame = Ship ? Ship->GetDeckMeshComplex() : nullptr;
+	FDeckWalkLocation Start;
+	FDeckTargetAnchor TargetFloor;
+	if (!Frame || !Area || !Boss || !Boss->HasAuthority() || !IsValid(Target)
+		|| !Area->ResolveActorOnDeck(*Boss, Start)
+		|| !UDeckCombatTargetResolverComponent::ResolveFor(Boss, Target, TargetFloor)
+		|| !TargetFloor.HasCurrentEvidence()) return false;
+
+	TArray<FDeckWalkLocation> Candidates;
+	Area->GetReachableLocations(Start, Candidates, false);
+	const FVector TargetPosition = Target->GetActorLocation();
+	const FVector Up = Frame->GetUpVector();
+	bool bBestIsRear = false;
+	float BestDistance = TNumericLimits<float>::Max();
+	for (const FDeckWalkLocation& Candidate : Candidates)
+	{
+		FTransform Transform;
+		if (Candidate.SurfaceId != TargetFloor.SurfaceId
+			|| FVector::Dist2D(Candidate.LocalFloor, Start.LocalFloor) < Settings.MinimumTravelDistance
+			|| !Area->IsLocationAvailable(Candidate, *Boss)
+			|| !Area->ResolveLocationTransform(Candidate, *Boss, Transform)) continue;
+		const FVector Position = Transform.GetLocation();
+		const bool bRear = IsPointBehindTarget(TargetPosition, Target->GetActorForwardVector(), Position, Up, Settings.MaximumRearDot);
+		if (!bRear && (bBestIsRear || IsPointInFrontOfTarget(TargetPosition, Target->GetActorForwardVector(), Position, Up, 0.35f))) continue;
+		const float Distance = FVector::DistSquared(Position, TargetPosition);
+		if (bRear == bBestIsRear && (Distance > BestDistance
+			|| (Distance == BestDistance && Candidate.NodeIndex >= Out.NodeIndex))) continue;
+		if (!UBossAttackPositionLibrary::HasMeleeReachAndSight(*Boss, *Target, Position, AttackRangeInset)) continue;
+		Out = Candidate;
+		bBestIsRear = bRear;
+		BestDistance = Distance;
+	}
+	return Area->IsLocationValid(Out);
+}
 
 bool UBossDeckPointSelector::SelectDashBeyondSnapshot(AShipBossEnemy& Boss,
 	const FDeckWalkLocation& Start, const FBossTargetSnapshot& Target, float DistanceBeyondPlayer,
