@@ -1,4 +1,4 @@
-#include "System/SWFoleySubsystem.h"
+﻿#include "System/SWFoleySubsystem.h"
 #include "SwimmingComponent.h"
 #include "Ship.h"
 #include "SWCabinWaterCullComponent.h"
@@ -32,6 +32,7 @@ TAutoConsoleVariable<int32> RemotePerFrame(TEXT("SW.Foley.RemotePerFrame"), 6, T
 TAutoConsoleVariable<float> RemotePerSecond(TEXT("SW.Foley.RemotePerSecond"), 60.f, TEXT("Remote admission token rate, independent of rendering FPS."));
 TAutoConsoleVariable<float> MaxAge(TEXT("SW.Foley.MaxEventAge"), 0.15f, TEXT("Discard aged semantic events and queued contacts (seconds)."));
 TAutoConsoleVariable<float> WorkMilliseconds(TEXT("SW.Foley.WorkMilliseconds"), 0.75f, TEXT("Soft GT budget; checked between accepted contacts. Does not preempt a trace."));
+#if !UE_BUILD_SHIPPING
 FAutoConsoleCommandWithWorld Status(TEXT("SW.Foley.Status"), TEXT("Report listener-side Foley admission, drops and traces."),
 	FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
 	{
@@ -45,6 +46,7 @@ FAutoConsoleCommandWithWorld Status(TEXT("SW.Foley.Status"), TEXT("Report listen
 				S.Unmapped, S.EventFallbacks, S.LoopRejected, int32(S.LastSurface), *S.LastSound, S.LastMilliseconds);
 		}
 	}));
+#endif
 }
 
 bool USWFoleySubsystem::DoesSupportWorldType(EWorldType::Type Type) const

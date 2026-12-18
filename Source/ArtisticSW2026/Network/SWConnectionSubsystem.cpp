@@ -1,4 +1,4 @@
-#include "Network/SWConnectionSubsystem.h"
+﻿#include "Network/SWConnectionSubsystem.h"
 #include "Network/SWLoadingScreenWidget.h"
 
 #include "Engine/Engine.h"
@@ -214,7 +214,10 @@ bool USWConnectionSubsystem::ConnectDirect(const FString& Address)
 	ActiveAttemptId = AttemptSerial;
 	DiagnosticConnectStartedAt = SWRoomLoadDiagnostics::IsEnabled() ? FPlatformTime::Seconds() : 0.0;
 	SWRoomLoadDiagnostics::Mark(TEXT("Client.ConnectRequested"));
-	if (SWRoomLoadDiagnostics::IsEnabled()) TRACE_BEGIN_REGION(TEXT("SW.ClientConnect"));
+	if (SWRoomLoadDiagnostics::IsEnabled())
+	{
+		TRACE_BEGIN_REGION(TEXT("SW.ClientConnect"));
+	}
 	FSWInputDiag::BeginAttempt(GetGameInstance(), ActiveAttemptId, PendingHostKey.IsValid());
 	bConnectionAttemptActive = true;
 	bIntentionalDisconnect = false;
@@ -505,7 +508,10 @@ bool USWConnectionSubsystem::BeginRoomReturnPresentation()
 	LoadingDestination = GetGameInstance()->GetWorld()->GetOutermost()->GetName();
 	DiagnosticConnectStartedAt = SWRoomLoadDiagnostics::IsEnabled() ? FPlatformTime::Seconds() : 0.0;
 	SWRoomLoadDiagnostics::Mark(TEXT("Client.ReturnPresentation"));
-	if (SWRoomLoadDiagnostics::IsEnabled()) TRACE_BEGIN_REGION(TEXT("SW.ClientReturn"));
+	if (SWRoomLoadDiagnostics::IsEnabled())
+	{
+		TRACE_BEGIN_REGION(TEXT("SW.ClientReturn"));
+	}
 	bConnectionAttemptActive = true;
 	ShowLoadingPresentation();
 	if (!bLoadingPresentationVisible)

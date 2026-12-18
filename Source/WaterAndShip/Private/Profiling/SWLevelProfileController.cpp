@@ -1,4 +1,4 @@
-#include "Profiling/SWLevelProfileController.h"
+﻿#include "Profiling/SWLevelProfileController.h"
 
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
@@ -21,7 +21,7 @@
 
 ASWLevelProfileController::ASWLevelProfileController()
 {
-	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bCanEverTick = CSV_PROFILER && !UE_BUILD_SHIPPING;
 	PrimaryActorTick.TickGroup = TG_PostUpdateWork;
 	bReplicates = false;
 }
@@ -29,6 +29,7 @@ ASWLevelProfileController::ASWLevelProfileController()
 void ASWLevelProfileController::BeginPlay()
 {
 	Super::BeginPlay();
+#if CSV_PROFILER && !UE_BUILD_SHIPPING
 	const TCHAR* CommandLine = FCommandLine::Get();
 	FParse::Value(CommandLine, TEXT("SWProfileLevelWarmup="), WarmupSeconds);
 	FParse::Value(CommandLine, TEXT("SWProfileLevelFrames="), CaptureFrames);
@@ -68,11 +69,13 @@ void ASWLevelProfileController::BeginPlay()
 		bDisableEnemyRootOverlaps ? TEXT("true") : TEXT("false"),
 		bDisableEnemyShipShadows ? TEXT("true") : TEXT("false"),
 		bAutoQuit ? TEXT("true") : TEXT("false"));
+#endif
 }
 
 void ASWLevelProfileController::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+#if CSV_PROFILER && !UE_BUILD_SHIPPING
 	if (!bScenarioApplied)
 	{
 		ApplyProfileScenario();
@@ -145,6 +148,7 @@ void ASWLevelProfileController::Tick(float DeltaSeconds)
 			FPlatformMisc::RequestExit(false);
 		}
 	}
+#endif
 }
 
 void ASWLevelProfileController::InjectProfileRipple()

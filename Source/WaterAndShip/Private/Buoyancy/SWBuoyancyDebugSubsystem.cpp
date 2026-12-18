@@ -1,4 +1,4 @@
-#include "Buoyancy/SWBuoyancyDebugSubsystem.h"
+﻿#include "Buoyancy/SWBuoyancyDebugSubsystem.h"
 
 #include "Buoyancy/SWBuoyancyComponent.h"
 #include "DrawDebugHelpers.h"
@@ -24,6 +24,7 @@ namespace
 		TEXT("Draw all SW buoyancy pontoons. Ships show prediction and authority; other owners show active/inactive state. 0=off, 1=on."),
 		ECVF_Cheat);
 
+#if !UE_BUILD_SHIPPING
 	FAutoConsoleCommandWithWorld WaveClockAuditCommand(
 		TEXT("sw.WaveClockAudit"), TEXT("One-shot wave clock/source audit for the current PIE/game world; no periodic logging."),
 		FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
@@ -83,6 +84,7 @@ namespace
 					StepProperty ? StepProperty->GetPropertyValue_InContainer(*It) : -1.0f);
 			}
 		}));
+#endif
 }
 
 bool USWBuoyancyDebugSubsystem::IsDebugDrawingEnabled()

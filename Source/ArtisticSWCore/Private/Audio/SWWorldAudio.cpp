@@ -1,4 +1,4 @@
-#include "Audio/SWWorldAudio.h"
+﻿#include "Audio/SWWorldAudio.h"
 
 #include "Engine/AssetManager.h"
 #include "Engine/Engine.h"
@@ -14,6 +14,7 @@ namespace
 {
 	TAutoConsoleVariable<int32> AudioEnabled(TEXT("SW.Audio.Enabled"), 1, TEXT("Enable project world sound events."));
 	TAutoConsoleVariable<int32> AudioDebug(TEXT("SW.Audio.DebugEvents"), 0, TEXT("Log world audio submissions, not hardware voice counts."));
+#if !UE_BUILD_SHIPPING
 	FAutoConsoleCommandWithWorld AudioStatus(TEXT("SW.Audio.Status"), TEXT("Report world audio readiness and submissions."),
 		FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
 		{
@@ -23,6 +24,7 @@ namespace
 					*World->GetName(), S->GetProfile() != nullptr, S->Played, S->NotReady);
 			}
 		}));
+#endif
 }
 
 bool USWWorldAudioSubsystem::DoesSupportWorldType(EWorldType::Type Type) const

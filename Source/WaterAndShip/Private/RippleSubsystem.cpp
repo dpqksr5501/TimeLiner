@@ -1,4 +1,4 @@
-#include "RippleSubsystem.h"
+﻿#include "RippleSubsystem.h"
 #include "Cannonball.h"
 
 #include "Components/PrimitiveComponent.h"
@@ -312,6 +312,7 @@ void URippleSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 		}
 	}
 
+#if !UE_BUILD_SHIPPING
 	if (FParse::Param(FCommandLine::Get(), TEXT("SWProfileLevel")))
 	{
 		FString TargetMap(TEXT("Test_Level"));
@@ -328,6 +329,7 @@ void URippleSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 				SpawnParameters);
 		}
 	}
+#endif
 }
 
 void URippleSubsystem::OnWaterBodyActorOverlap(AActor* OverlappedActor, AActor* OtherActor)

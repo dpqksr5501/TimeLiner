@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 
 #include "ArtisticSW2026PlayerController.h"
@@ -15,6 +15,7 @@
 
 void AArtisticSW2026PlayerController::SWConnect(const FString& Address)
 {
+#if !UE_BUILD_SHIPPING
 	if (!IsLocalPlayerController())
 	{
 		UE_LOG(LogSWConnection, Warning, TEXT("SWConnect ignored on a non-local player controller."));
@@ -27,10 +28,12 @@ void AArtisticSW2026PlayerController::SWConnect(const FString& Address)
 		return;
 	}
 	Subsystem->ConnectDirect(Address);
+#endif
 }
 
 void AArtisticSW2026PlayerController::SWDisconnect()
 {
+#if !UE_BUILD_SHIPPING
 	if (!IsLocalPlayerController())
 	{
 		UE_LOG(LogSWConnection, Warning, TEXT("SWDisconnect ignored on a non-local player controller."));
@@ -44,10 +47,12 @@ void AArtisticSW2026PlayerController::SWDisconnect()
 	}
 	if (USWRoomSubsystem* Room = GetGameInstance()->GetSubsystem<USWRoomSubsystem>()) Room->LeaveRoom();
 	else Subsystem->DisconnectToDefaultMap();
+#endif
 }
 
 void AArtisticSW2026PlayerController::SWConnectionStatus() const
 {
+#if !UE_BUILD_SHIPPING
 	if (!IsLocalPlayerController())
 	{
 		UE_LOG(LogSWConnection, Warning, TEXT("SWConnectionStatus ignored on a non-local player controller."));
@@ -63,6 +68,7 @@ void AArtisticSW2026PlayerController::SWConnectionStatus() const
 	UE_LOG(LogSWConnection, Display, TEXT("Connection status. State=%s AttemptId=%d FailureReason=%s FailureType=%s Readiness=%s"),
 		*UEnum::GetValueAsString(Subsystem->GetConnectionState()), Subsystem->GetActiveAttemptId(), *UEnum::GetValueAsString(Failure.Reason), *Failure.EngineFailureType,
 		*Subsystem->GetReadinessDebugStatus());
+#endif
 }
 
 void AArtisticSW2026PlayerController::BeginPlay()

@@ -1,4 +1,4 @@
-#include "Network/SWNetworkLog.h"
+﻿#include "Network/SWNetworkLog.h"
 #include "Network/SWRoomLoadDiagnostics.h"
 
 #include "HAL/PlatformFileManager.h"
@@ -29,6 +29,7 @@ bool SWRoomLogging::IsDetailedEnabled()
 FSWConnectionFileOutputDevice::FSWConnectionFileOutputDevice(bool bInRoomFlow, bool bInSaveTrace)
 	: bRoomFlow(bInRoomFlow), bSaveTrace(bInSaveTrace)
 {
+#if !NO_LOGGING
 	if (IsRunningCommandlet()) return;
 	LastDrainAt = FPlatformTime::Seconds();
 	Side = IsRunningDedicatedServer() ? TEXT("Server") : TEXT("Client");
@@ -58,13 +59,16 @@ FSWConnectionFileOutputDevice::FSWConnectionFileOutputDevice(bool bInRoomFlow, b
 		if (bRoomFlow || bSaveTrace) Serialize(TEXT("Flow=Process Phase=Started Version=20261010"), ELogVerbosity::Display,
 			bSaveTrace ? LogSWRoomSave.GetCategoryName() : LogSWRoom.GetCategoryName());
 	}
+#endif
 }
 
 FSWConnectionFileOutputDevice::~FSWConnectionFileOutputDevice()
 {
+#if !NO_LOGGING
 	if ((bRoomFlow || bSaveTrace) && FileHandle) Serialize(TEXT("Flow=Process Phase=Stopped"), ELogVerbosity::Display,
 		bSaveTrace ? LogSWRoomSave.GetCategoryName() : LogSWRoom.GetCategoryName());
 	Flush();
+#endif
 }
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
@@ -86,6 +90,7 @@ void FSWConnectionFileOutputDevice::WarnOnce()
 
 void FSWConnectionFileOutputDevice::Serialize(const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category)
 {
+#if !NO_LOGGING
 	if (bSaveTrace ? Category != LogSWRoomSave.GetCategoryName()
 		: bRoomFlow ? Category != LogSWRoom.GetCategoryName() && Category != LogSWConnection.GetCategoryName()
 			&& !(SWRoomLoadDiagnostics::IsEnabled() && Category == FName(TEXT("LogTemp"))
@@ -127,6 +132,7 @@ void FSWConnectionFileOutputDevice::Serialize(const TCHAR* Message, ELogVerbosit
 		PendingBytes.Reset();
 		WarnOnce();
 	}
+#endif
 }
 
 bool FSWConnectionFileOutputDevice::DrainBuffer(bool bFullFlush)

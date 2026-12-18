@@ -1,4 +1,4 @@
-#include "Profiling/EnemyNetworkProfileSubsystem.h"
+﻿#include "Profiling/EnemyNetworkProfileSubsystem.h"
 
 #include "BaseEnemy.h"
 #include "EngineUtils.h"
@@ -24,7 +24,7 @@ namespace EnemyNetworkProfile
 bool UEnemyNetworkProfileSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
 	const UWorld* World = Cast<UWorld>(Outer);
-	return Super::ShouldCreateSubsystem(Outer)
+	return !UE_BUILD_SHIPPING && Super::ShouldCreateSubsystem(Outer)
 		&& FParse::Param(FCommandLine::Get(), TEXT("EnemyNetProfile"))
 		&& World
 		&& (World->WorldType == EWorldType::Game || World->WorldType == EWorldType::PIE);

@@ -1,4 +1,4 @@
-#include "Water/SWRippleProfile.h"
+﻿#include "Water/SWRippleProfile.h"
 
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -67,7 +67,7 @@ namespace
 
 bool FSWRippleProfile::IsEnabled()
 {
-	static const bool bEnabled = FParse::Param(FCommandLine::Get(), TEXT("SWProfileRipple"));
+	static const bool bEnabled = !UE_BUILD_SHIPPING && FParse::Param(FCommandLine::Get(), TEXT("SWProfileRipple"));
 	return bEnabled;
 }
 
