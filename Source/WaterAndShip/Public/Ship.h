@@ -79,7 +79,7 @@ struct FNetInputShip : public FNetworkPhysicsPayload
 {
 	GENERATED_BODY()
 
-	FNetInputShip() 
+	FNetInputShip()
 		: MovementInput(0.f)
 		, SteeringInput(0.f)
 		, ExternalAcceleration(FVector::ZeroVector)
@@ -624,7 +624,7 @@ protected:
 		FVector NormalImpulse,
 		const FHitResult& Hit);
 
-public:	
+public:
 	// Called every frame
 	virtual void Tick(float DeltaTime) override;
 
@@ -1276,6 +1276,9 @@ public:
 
 	/** Returns FollowCamera subobject */
 	FORCEINLINE UCameraComponent* GetFollowCamera() const { return FollowCamera; }
+
+	/** Inclined collision surfaces connecting decks, excluding the flat landings. */
+	static bool IsStairRamp(const UPrimitiveComponent* Part);
 
 	/** Legacy primary-deck accessor used by deck AI and based movement. */
 	FORCEINLINE UStaticMeshComponent* GetShipDeckMesh() const { return DeckMeshComplex; }

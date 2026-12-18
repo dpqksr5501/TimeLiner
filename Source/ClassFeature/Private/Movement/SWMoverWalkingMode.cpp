@@ -11,6 +11,7 @@
 #include "MoveLibrary/FloorQueryUtils.h"
 #include "MoveLibrary/MoverBlackboard.h"
 #include "MoveLibrary/MovementUtils.h"
+#include "Ship.h"
 #include "ShipBoardingPoint.h"
 #include "UObject/UnrealType.h"
 
@@ -362,7 +363,11 @@ void USWMoverWalkingMode::SimulationTick_Implementation(const FSimulationTickPar
 	const float Radius = Capsule->GetScaledCapsuleRadius();
 	const float CapsuleBottomUp = CapsuleLoc.Dot(Up) - HalfHeight;
 	const float FloorImpactUp = Floor.HitResult.ImpactPoint.Dot(Up);
-	const float Penetration = FloorImpactUp - CapsuleBottomUp;
+	// On a steep ramp a valid contact lies well above the capsule bottom.
+	// Use the signed floor distance there to avoid lifting the player off the slope.
+	const float Penetration = AShip::IsStairRamp(Floor.HitResult.GetComponent())
+		? -Floor.GetDistanceToFloor()
+		: FloorImpactUp - CapsuleBottomUp;
 	if (Penetration <= SWMaxFloorDist || Penetration >= HalfHeight)
 	{
 		return;

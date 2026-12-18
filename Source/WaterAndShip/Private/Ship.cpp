@@ -593,6 +593,14 @@ void AShip::SetShipPhysicsObject(Chaos::FConstPhysicsObjectHandle PhysicsObject)
 	}
 }
 
+bool AShip::IsStairRamp(const UPrimitiveComponent* Part)
+{
+	static const FName FrontRamp(TEXT("Stair_Front"));
+	static const FName BackRamp(TEXT("Stair_Back"));
+	return Part && (Part->GetFName() == FrontRamp || Part->GetFName() == BackRamp)
+		&& Cast<AShip>(Part->GetOwner()) != nullptr;
+}
+
 void AShip::BeginPlay()
 {
 	InitializeShipNetworkPhysics();
@@ -627,6 +635,13 @@ void AShip::BeginPlay()
 	TInlineComponentArray<UPrimitiveComponent*> ShipParts(this);
 	for (UPrimitiveComponent* Part : ShipParts)
 	{
+		if (IsStairRamp(Part))
+		{
+			// The authored ramps are 60 and 64 degrees before the ship rolls.
+			constexpr float StairWalkableAngle = 75.f;
+			Part->SetWalkableSlopeOverride(FWalkableSlopeOverride(WalkableSlope_Increase, StairWalkableAngle));
+		}
+
 		if (Part != BuoyancyRoot && Part->IsAttachedTo(BuoyancyRoot)
 			&& Part->IsPhysicsCollisionEnabled() && Part->GetCollisionObjectType() == ECC_WorldDynamic
 			&& Part->GetCollisionResponseToChannel(ECC_Pawn) == ECR_Block
