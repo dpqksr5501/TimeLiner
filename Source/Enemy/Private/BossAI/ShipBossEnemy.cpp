@@ -1,4 +1,5 @@
 ﻿#include "BossAI/ShipBossEnemy.h"
+#include "SinglePlayer/SWSinglePlayerObjectiveSubsystem.h"
 #include "Movement/SWMovementBase.h"
 #include "Room/SWRoomSnapshotComponent.h"
 #include "Components/StatusComponent.h"
@@ -758,6 +759,12 @@ void AShipBossEnemy::ReleaseSummonedDeckEnemies()
 		{
 			if (ADeckEnemy* Enemy = EnemyPtr.Get(); Enemy && Enemy->IsPoolActive())
 			{
+				// Only a defeated boss retires its summons. Encounter teardown is not victory.
+				if (GetNetMode() == NM_Standalone && GetHealthComponent()->IsDead())
+				{
+					if (auto* Objective = GetWorld()->GetSubsystem<USWSinglePlayerObjectiveSubsystem>())
+						Objective->RetireBossSummon(Enemy);
+				}
 				Enemy->DeactivateToPool();
 			}
 		}

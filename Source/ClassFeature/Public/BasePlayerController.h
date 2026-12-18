@@ -16,6 +16,7 @@
 #include "Room/SWRoomSaveGame.h"
 #include "Camera/CameraTypes.h"
 #include "SkillCursorInputInterface.h"
+#include "UI/SWObjectiveEntry.h"
 #include "BasePlayerController.generated.h"
 
 /**
@@ -32,6 +33,8 @@ class UStorageWindowWidget;
 class UFacilityHubWidget;
 class UStatusWindowWidget;
 class USWRoomMenuWidget;
+class USWSinglePlayerMenu;
+enum class ESWSinglePlayerState : uint8;
 class AFacilityHubActor;
 class ASharedShipUpgradeState;
 class UPrimitiveComponent;
@@ -69,6 +72,13 @@ class CLASSFEATURE_API ABasePlayerController : public AArtisticSW2026PlayerContr
 
 public:
 	ABasePlayerController();
+	FSWObjectiveProgress& GetObjectiveProgress() { return ObjectiveProgress; }
+
+	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category="HUD|Objectives")
+	bool AddObjective(FName Id);
+
+	UFUNCTION(BlueprintCallable, BlueprintCosmetic, Category="HUD|Objectives")
+	bool CompleteObjective(FName Id);
 	UFUNCTION(Server, Reliable)
 	void ServerSendCharacterInputEvent(ABasePlayer* InputPawn, FGameplayTag EventTag, const FGameplayEventData& Payload);
 	UFUNCTION(Server, Reliable)
@@ -207,6 +217,8 @@ public:
 	void RequestRoomSave();
 	void RequestRoomSaveAndExit();
 	void CloseRoomMenu();
+	void ResumeSinglePlayer();
+	TSubclassOf<USWSinglePlayerMenu> GetSinglePlayerMenuClass(ESWSinglePlayerState Menu) const;
 	UFUNCTION(Server, Reliable) void ServerRequestRoomSave(uint64 RequestId);
 	UFUNCTION(Client, Reliable) void ClientRoomSaveResult(uint64 RequestId, bool bSuccess, const FString& Message);
 
@@ -247,6 +259,7 @@ public:
 
 	/*--- 네트워크 초기화 ---*/
 	virtual void OnPossess(APawn* InPawn) override;
+	virtual void OnUnPossess() override;
 	virtual void PawnLeavingGame() override;
 	virtual void OnRep_Pawn() override;
 
@@ -330,6 +343,13 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UPlayerHUDWidget> PlayerHUDWidget;
 
+	FSWObjectiveProgress ObjectiveProgress;
+	TWeakObjectPtr<UWorld> CannonNotifiedWorld;
+	void HandleCannonSuccess();
+
+	UFUNCTION(Client, Reliable)
+	void ClientConfirmCannonObjective();
+
 	UPROPERTY(EditDefaultsOnly, Category = "UI")
 	TSubclassOf<UStatusWindowWidget> StatusWindowWidgetClass;
 
@@ -374,6 +394,15 @@ protected:
 
 	void BindHUDToCurrentPlayer();
 	void HandleMenuEscape();
+	void ShowSinglePlayerMenu(ESWSinglePlayerState Menu);
+	void HandleSinglePlayerClear();
+	UPROPERTY(EditDefaultsOnly, Category="UI|Single Player")
+	TSubclassOf<USWSinglePlayerMenu> GameClearWidgetClass;
+	UPROPERTY(EditDefaultsOnly, Category="UI|Single Player")
+	TSubclassOf<USWSinglePlayerMenu> GameOverWidgetClass;
+	UPROPERTY(EditDefaultsOnly, Category="UI|Single Player")
+	TSubclassOf<USWSinglePlayerMenu> PauseMenuWidgetClass;
+	UPROPERTY(Transient) TObjectPtr<USWSinglePlayerMenu> SinglePlayerMenu;
 	UPROPERTY(Transient) TObjectPtr<UInputAction> RoomMenuAction;
 	UPROPERTY(Transient) TObjectPtr<USWRoomMenuWidget> RoomMenuWidget;
 	bool bRoomSavePending = false;
