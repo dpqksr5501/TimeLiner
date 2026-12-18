@@ -1,4 +1,4 @@
-// Fill out your copyright notice in the Description page of Project Settings.
+﻿// Fill out your copyright notice in the Description page of Project Settings.
 
 #include "Cannon.h"
 #include "Development/SWDevelopmentOptions.h"
@@ -922,6 +922,7 @@ void ACannon::SpawnCannonball(
 	AActor* SpawnedProjectile = GetWorld()->SpawnActor<AActor>(SelectedProjectileClass, MuzzleLocation, LaunchRotation, SpawnParams);
 	if (SpawnedProjectile)
 	{
+		if (!bWaterBombMode && IsPlayerControlled()) OnPrimaryActionSucceeded.ExecuteIfBound();
 		MulticastFireSound(MuzzleLocation);
 		if (ACannonball* Projectile = Cast<ACannonball>(SpawnedProjectile))
 		{
@@ -1114,8 +1115,8 @@ void ACannon::OnRep_RidingPlayer(APawn* OldPlayer)
 {
 	RefreshPlayerInteractionAvailability();
 
-	// UE_LOG(LogTemp, Log, TEXT("ACannon: [CLIENT] OnRep_RidingPlayer. OldPlayer: %s, RidingPlayer: %s"), 
-	// 	OldPlayer ? *OldPlayer->GetName() : TEXT("Null"), 
+	// UE_LOG(LogTemp, Log, TEXT("ACannon: [CLIENT] OnRep_RidingPlayer. OldPlayer: %s, RidingPlayer: %s"),
+	// 	OldPlayer ? *OldPlayer->GetName() : TEXT("Null"),
 	// 	RidingPlayer ? *RidingPlayer->GetName() : TEXT("Null"));
 
 	if (OldPlayer && OldPlayer != RidingPlayer)

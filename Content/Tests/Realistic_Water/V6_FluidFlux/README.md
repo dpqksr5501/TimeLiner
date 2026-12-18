@@ -49,7 +49,7 @@ UE 머티리얼 에디터의 Custom 노드에서 아래와 같이 include:
 ## 참고 자료
 
 - 원문: [FluidFluxWater 파트 2 (Zhihu)](https://zhuanlan.zhihu.com/p/1942643591932510814)
-- 기술 레퍼런스: `docs/FluidFluxWater_Part2_Reference.md`
+- 기술 레퍼런스: `docs/Legacy/docs/FluidFluxWater_Part2_Reference.md`
 - UE 공식: [Single Layer Water Shading Model](https://dev.epicgames.com/documentation/en-us/unreal-engine/single-layer-water-shading-model)
 
 ## 적용된 V6 자산

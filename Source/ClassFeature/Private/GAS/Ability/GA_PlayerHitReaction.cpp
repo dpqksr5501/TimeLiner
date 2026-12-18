@@ -1,4 +1,4 @@
-// Fill out your copyright notice in the Description page of Project Settings.
+﻿// Fill out your copyright notice in the Description page of Project Settings.
 
 #include "GAS/Ability/GA_PlayerHitReaction.h"
 #include "Recovery/AbilityTask_MonitorStuckRecovery.h"
@@ -18,6 +18,15 @@ bool UGA_PlayerHitReaction::CanActivateAbility(const FGameplayAbilitySpecHandle 
 	const ABasePlayer* Player = ActorInfo ? Cast<ABasePlayer>(ActorInfo->AvatarActor.Get()) : nullptr;
 	return (!Player || !Player->IsMountedForDamage())
 		&& Super::CanActivateAbility(Handle, ActorInfo, SourceTags, TargetTags, OptionalRelevantTags);
+}
+
+UAnimMontage* UGA_PlayerHitReaction::GetHitReactionMontage(EBaseHitReactionDirection Direction) const
+{
+	if (UAnimMontage* Authored = Super::GetHitReactionMontage(Direction)) return Authored;
+	// A player without a side clip can reuse the upper-body flinch. The original
+	// impact direction still drives both Mover and CMC, including sideways pushes.
+	const bool bSide = Direction == EBaseHitReactionDirection::Left || Direction == EBaseHitReactionDirection::Right;
+	return bSide ? FrontHitReactionMontage.Get() : nullptr;
 }
 
 void UGA_PlayerHitReaction::OnHitReactionActivated(

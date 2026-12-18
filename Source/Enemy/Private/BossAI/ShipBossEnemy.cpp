@@ -1,4 +1,5 @@
-#include "BossAI/ShipBossEnemy.h"
+﻿#include "BossAI/ShipBossEnemy.h"
+#include "SinglePlayer/SWSinglePlayerObjectiveSubsystem.h"
 #include "Movement/SWMovementBase.h"
 #include "Room/SWRoomSnapshotComponent.h"
 #include "Components/StatusComponent.h"
@@ -17,6 +18,7 @@
 #include "Components/BaseHealthComponent.h"
 #include "GAS/Ability/Boss/GA_BossDashSlash.h"
 #include "GAS/Ability/Boss/GA_BossBasicAttack.h"
+#include "GAS/Ability/Boss/GA_BossDeckPattern.h"
 #include "GAS/Ability/Boss/GA_BossKnockback.h"
 #include "GAS/Ability/Boss/GA_BossVanish.h"
 #include "Components/CapsuleComponent.h"
@@ -52,6 +54,7 @@ AShipBossEnemy::AShipBossEnemy(const FObjectInitializer& ObjectInitializer)
 	DeckWalkRouteComponent = CreateDefaultSubobject<UDeckWalkRouteComponent>(TEXT("DeckWalkRouteComponent"));
 	DeckTargetResolver = CreateDefaultSubobject<UDeckCombatTargetResolverComponent>(TEXT("DeckTargetResolver"));
 	DeckRecoveryComponent = CreateDefaultSubobject<UBossDeckRecoveryComponent>(TEXT("DeckRecoveryComponent"));
+	DeckPatternComponent = CreateDefaultSubobject<UBossDeckPatternComponent>(TEXT("DeckPatternComponent"));
 	SamuraiDashRecoveryComponent = CreateDefaultSubobject<USamuraiDashRecoveryComponent>(TEXT("SamuraiDashRecoveryComponent"));
 	CombatHurtboxComponent->Mode = ECombatHurtboxMode::AnimatedPhysicsAsset;
 	HeadHitStunEffect = UBossHeadHitStunEffect::StaticClass();
@@ -101,6 +104,13 @@ void AShipBossEnemy::BeginPlay()
 		? GetCapsuleComponent()->GetCollisionEnabled()
 		: ECollisionEnabled::QueryAndPhysics;
 	Super::BeginPlay();
+	if (HasAuthority() && (DeckPatterns.bSamuraiGuard || DeckPatterns.bSamuraiRing
+		|| DeckPatterns.ShotsBeforeReload > 0 || DeckPatterns.bGunnerSignal))
+	{
+		auto* ASC = GetAbilitySystemComponent();
+		if (ASC && !ASC->FindAbilitySpecFromClass(UGA_BossDeckPattern::StaticClass()))
+			ASC->GiveAbility(FGameplayAbilitySpec(UGA_BossDeckPattern::StaticClass()));
+	}
 	if (HasAuthority() && !EncounterBalanceRow.IsNull())
 	{
 		const auto* Row = EncounterBalanceRow.GetRow<FEnemyEncounterBalanceRow>(TEXT("Boss encounter balance"));
@@ -169,6 +179,15 @@ void AShipBossEnemy::HandleConfirmedDamage(float Damage, const FGameplayEffectCo
 	if (HasAuthority() && Damage > 0.f && !bPeriodic && Hit && StunHeadBones.Contains(Hit->BoneName)
 		&& GetAbilitySystemComponent()->HasMatchingGameplayTag(State_Attacking))
 		ApplyBossStun(HeadHitStunEffect, HeadHitStunDuration, Context);
+}
+
+bool AShipBossEnemy::BlockIncomingDamage(const FGameplayEffectContextHandle& Context, bool bPeriodic)
+{
+	const FHitResult* Hit = Context.GetHitResult();
+	if (bPeriodic || !DeckPatterns.bSamuraiGuard || (Hit && StunHeadBones.Contains(Hit->BoneName))) return false;
+	auto* Spec = GetAbilitySystemComponent()->FindAbilitySpecFromClass(UGA_BossDeckPattern::StaticClass());
+	auto* Pattern = Spec && Spec->IsActive() ? Cast<UGA_BossDeckPattern>(Spec->GetPrimaryInstance()) : nullptr;
+	return Pattern && Pattern->TryGuard(Context.GetOriginalInstigator());
 }
 
 void AShipBossEnemy::ApplyBossStun(TSubclassOf<UGameplayEffect> EffectClass, float Duration,
@@ -276,6 +295,18 @@ AActor* AShipBossEnemy::GetBossCombatTarget() const
 		}
 	}
 	return IsValid(BossCombatTarget) ? BossCombatTarget.Get() : nullptr;
+}
+
+void AShipBossEnemy::FaceAttackTarget(const AActor* Target)
+{
+	if (!HasAuthority() || !IsValid(Target)) return;
+	const UStaticMeshComponent* Deck = IsValid(HostShip) ? HostShip->GetDeckMeshComplex() : nullptr;
+	const FVector Up = Deck ? Deck->GetUpVector() : FVector::UpVector;
+	const FVector Facing = FVector::VectorPlaneProject(Target->GetActorLocation() - GetActorLocation(), Up).GetSafeNormal();
+	if (Facing.IsNearlyZero()) return;
+	const FRotator Rotation = FRotationMatrix::MakeFromXZ(Facing, Up).Rotator();
+	SetActorRotation(Rotation);
+	if (AController* BossController = GetController()) BossController->SetControlRotation(Rotation);
 }
 
 bool AShipBossEnemy::HasDestination() const
@@ -414,6 +445,7 @@ bool AShipBossEnemy::SummonOneDeckEnemy(ADeckEnemy*& OutEnemy)
 		return false;
 	}
 	SummonedDeckEnemies.AddUnique(OutEnemy);
+	if (DeckPatternComponent && IsValid(OutEnemy)) DeckPatternComponent->NotifySummon(*OutEnemy);
 	return true;
 }
 
@@ -727,6 +759,12 @@ void AShipBossEnemy::ReleaseSummonedDeckEnemies()
 		{
 			if (ADeckEnemy* Enemy = EnemyPtr.Get(); Enemy && Enemy->IsPoolActive())
 			{
+				// Only a defeated boss retires its summons. Encounter teardown is not victory.
+				if (GetNetMode() == NM_Standalone && GetHealthComponent()->IsDead())
+				{
+					if (auto* Objective = GetWorld()->GetSubsystem<USWSinglePlayerObjectiveSubsystem>())
+						Objective->RetireBossSummon(Enemy);
+				}
 				Enemy->DeactivateToPool();
 			}
 		}

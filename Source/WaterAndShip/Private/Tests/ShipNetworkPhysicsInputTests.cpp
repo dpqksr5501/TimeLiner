@@ -1,6 +1,10 @@
-#if WITH_DEV_AUTOMATION_TESTS
+﻿#if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "Misc/ScopeExit.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "Ship.h"
@@ -226,6 +230,102 @@ bool FShipNetworkPhysicsAnchorInputValidationTest::RunTest(const FString& Parame
 		FVector::CrossProduct(FVector::ZeroVector, Force), FVector::ZeroVector);
 	TestEqual(TEXT("Off-centre blast produces the expected torque"),
 		FVector::CrossProduct(FVector(0.0f, 100.0f, 0.0f), Force), FVector(0.0f, 0.0f, -100000.0f));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FShipNetworkPhysicsHelmInputTest,
+	"ArtisticSW.Ship.NetworkPhysics.HelmInput",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FShipNetworkPhysicsHelmInputTest::RunTest(const FString& Parameters)
+{
+	FShipPhysicsAsync Async;
+	FNetInputShip RemoteInput;
+	RemoteInput.MovementInput = 1.0f;
+	RemoteInput.SteeringInput = -0.5f;
+	FAsyncInputShip ServerInput;
+	ServerInput.bApplyAuthoritativeAISafety = true;
+
+	FNetInputShip EffectiveInput;
+	Async.ApplyInput_Internal(RemoteInput);
+	Async.ConsumeHelmInput_Internal(ServerInput);
+	Async.BuildInput_Internal(EffectiveInput);
+	TestEqual(TEXT("Remote driver supplies throttle"), EffectiveInput.MovementInput, 1.0f);
+	TestEqual(TEXT("Remote driver supplies steering"), EffectiveInput.SteeringInput, -0.5f);
+
+	ServerInput.bSuppressPropulsion = true;
+	Async.ConsumeHelmInput_Internal(ServerInput);
+	Async.ApplyInput_Internal(RemoteInput);
+	Async.BuildInput_Internal(EffectiveInput);
+	TestEqual(TEXT("Server suppression blocks subsequent remote throttle"), EffectiveInput.MovementInput, 0.0f);
+	TestEqual(TEXT("Server suppression blocks subsequent remote steering"), EffectiveInput.SteeringInput, 0.0f);
+
+	ServerInput.bSuppressPropulsion = false;
+	Async.ConsumeHelmInput_Internal(ServerInput);
+	Async.BuildInput_Internal(EffectiveInput);
+	TestEqual(TEXT("New remote throttle is usable once suppression ends"), EffectiveInput.MovementInput, 1.0f);
+
+	ServerInput.bHasLocalController = true;
+	Async.ConsumeHelmInput_Internal(ServerInput);
+	Async.BuildInput_Internal(EffectiveInput);
+	TestEqual(TEXT("Server neutral input replaces the previous driver's throttle"), EffectiveInput.MovementInput, 0.0f);
+	TestEqual(TEXT("Server neutral input replaces the previous driver's steering"), EffectiveInput.SteeringInput, 0.0f);
+
+	ServerInput.bSuppressPropulsion = true;
+	ServerInput.Reset();
+	TestFalse(TEXT("Recycled input starts with propulsion enabled"), ServerInput.bSuppressPropulsion);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FShipNetworkPhysicsLifecycleTest,
+	"ArtisticSW.Ship.NetworkPhysics.Lifecycle",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FShipNetworkPhysicsLifecycleTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false, TEXT("ShipNetworkPhysicsTestWorld"));
+	if (!TestNotNull(TEXT("Game world is created"), World))
+	{
+		return false;
+	}
+	GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+	ON_SCOPE_EXIT
+	{
+		World->DestroyWorld(false);
+		GEngine->DestroyWorldContext(World);
+	};
+
+	AShip* Ship = World->SpawnActor<AShip>();
+	if (!TestNotNull(TEXT("Ship is spawned"), Ship))
+	{
+		return false;
+	}
+	UNetworkPhysicsComponent* NetworkPhysics = Ship->FindComponentByClass<UNetworkPhysicsComponent>();
+	if (!TestNotNull(TEXT("Ship has a Network Physics component"), NetworkPhysics))
+	{
+		return false;
+	}
+
+	Ship->AutoPossessAI = EAutoPossessAI::Disabled;
+	World->InitializeActorsForPlay(FURL());
+	Ship->DispatchBeginPlay();
+	TestNull(TEXT("Ship starts without a player or AI controller"), Ship->GetController());
+	TestTrue(TEXT("Network Physics component starts with the ship"), NetworkPhysics->HasBegunPlay());
+	TestTrue(TEXT("Unoccupied ship relays authoritative neutral input"), NetworkPhysics->GetIsRelayingLocalInputs());
+
+	APlayerController* Controller = World->SpawnActor<APlayerController>();
+	if (!TestNotNull(TEXT("Local player controller is spawned"), Controller))
+	{
+		return false;
+	}
+	Controller->Possess(Ship);
+	TestEqual(TEXT("Controller possesses the ship"), Ship->GetController(), static_cast<AController*>(Controller));
+	TestFalse(TEXT("Possession clears the idle relay"), NetworkPhysics->GetIsRelayingLocalInputs());
+	Controller->UnPossess();
+	TestNull(TEXT("Unpossession clears the ship controller"), Ship->GetController());
+	TestTrue(TEXT("Unpossession restores the idle relay"), NetworkPhysics->GetIsRelayingLocalInputs());
 	return true;
 }
 

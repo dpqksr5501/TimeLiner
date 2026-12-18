@@ -1,4 +1,4 @@
-// Fill out your copyright notice in the Description page of Project Settings.
+﻿// Fill out your copyright notice in the Description page of Project Settings.
 
 #pragma once
 
@@ -138,6 +138,7 @@ protected:
 	float AttackCooldownDuration = 2.0f;
 
 private:
+	FGameplayTagContainer LooseAttackTags;
 	TWeakObjectPtr<UDeckEnemyCombatComponent> DeckCombat;
 	uint32 DeckAttackAttempt = 0;
 	UPROPERTY()

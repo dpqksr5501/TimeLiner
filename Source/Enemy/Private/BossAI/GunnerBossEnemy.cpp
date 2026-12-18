@@ -1,4 +1,5 @@
-#include "BossAI/GunnerBossEnemy.h"
+﻿#include "BossAI/GunnerBossEnemy.h"
+#include "BossAI/BossDeckPatternComponent.h"
 #include "BossAI/GunnerBossCombatData.h"
 #include "BossAI/BossGunCombatComponent.h"
 #include "BossAI/BossGunMovementComponent.h"
@@ -30,6 +31,12 @@ void AGunnerBossEnemy::BeginPlay()
 	Super::BeginPlay();
 	if (HasAuthority())
 	{
+		UAbilitySystemComponent* ASC = GetAbilitySystemComponent();
+		if (ASC && CombatData && CombatData->bCommanderPatterns
+			&& !ASC->FindAbilitySpecFromClass(UGA_BossGunBurst::StaticClass()))
+		{
+			ASC->GiveAbility(FGameplayAbilitySpec(UGA_BossGunBurst::StaticClass()));
+		}
 		FString Error;
 		if (!CombatData || !CombatData->Validate(Error))
 			UE_LOG(LogTemp, Error, TEXT("GunnerBoss %s: %s"), *GetName(), CombatData ? *Error : TEXT("Assign CombatData."));
@@ -78,6 +85,7 @@ bool AGunnerBossEnemy::RestoreRoomDomain(const FSWRoomDomainPart& Part, FString&
 	if (Part.Domain == ESWRoomDomain::Boss)
 	{
 		CancelGunAbilities();
+		GetDeckPatterns()->ResetGunnerCycle();
 		GunMovement->Stop();
 		GunCombat->ResetCombat();
 	}

@@ -1,4 +1,4 @@
-// Fill out your copyright notice in the Description page of Project Settings.
+﻿// Fill out your copyright notice in the Description page of Project Settings.
 
 #pragma once
 
@@ -51,17 +51,21 @@ UCLASS()
 class WATERANDSHIP_API ACannon : public APawn
 {
 	GENERATED_BODY()
-	
-public:	
+
+public:
 	/** Class-owned presentation data also applies to pre-existing ship child-actor templates. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Cannon|Operator")
 	TObjectPtr<UCannonOperatorStationProfile> OperatorStationProfile;
 	ACannon();
 
+	/** Server-side tutorial notification for the current player controller. */
+	DECLARE_DELEGATE(FOnPrimaryActionSucceeded);
+	FOnPrimaryActionSucceeded OnPrimaryActionSucceeded;
+
 protected:
 	virtual void BeginPlay() override;
 
-public:	
+public:
 	virtual void Tick(float DeltaTime) override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	virtual void Destroyed() override;

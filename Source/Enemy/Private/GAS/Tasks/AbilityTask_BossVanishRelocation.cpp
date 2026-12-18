@@ -1,4 +1,4 @@
-#include "GAS/Tasks/AbilityTask_BossVanishRelocation.h"
+﻿#include "GAS/Tasks/AbilityTask_BossVanishRelocation.h"
 
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "AbilitySystemComponent.h"
@@ -125,15 +125,17 @@ void UAbilityTask_BossVanishRelocation::RelocateHidden()
 	if (!Forward.IsNearlyZero()) Destination.SetRotation(FRotationMatrix::MakeFromXZ(Forward, Up).ToQuat());
 	const UDeckWalkAreaComponent* Area = CapturedShip->GetDeckWalkAreaComponent();
 	const bool bRelocated = Boss->RelocateWhileHidden(Destination, Area ? Area->GetFloorComponent(CapturedDestination) : nullptr);
-	if (UBossDeckRecoveryComponent* Recovery = Boss->GetDeckRecoveryComponent())
-		Recovery->NotifyRelocated(CapturedDestination);
 	if (!bRelocated)
 	{
 		EnemyPointSelectionFailure::Log(this, Boss, TEXT("Vanish point is no longer available for placement."));
 		Fail();
 		return;
 	}
+	if (UBossDeckRecoveryComponent* Recovery = Boss->GetDeckRecoveryComponent())
+		Recovery->NotifyRelocated(CapturedDestination);
 	Boss->MarkDestinationReached();
+	if (ShouldBroadcastAbilityTaskDelegates()) OnBeforeReveal.Broadcast();
+	if (!IsActive()) return;
 	GetWorld()->GetTimerManager().SetTimer(PhaseTimer, this, &ThisClass::Reveal, SettleTime, false);
 }
 
@@ -158,7 +160,8 @@ void UAbilityTask_BossVanishRelocation::StopPreparationMontage()
 	if (!PreparationMontageTask) return;
 	PreparationMontageTask->OnInterrupted.RemoveAll(this);
 	PreparationMontageTask->OnCancelled.RemoveAll(this);
-	if (UAbilitySystemComponent* ASC = AbilitySystemComponent.Get(); ASC && ASC->GetCurrentMontage() == PreparationMontage)
+	if (UAbilitySystemComponent* ASC = AbilitySystemComponent.Get();
+		ASC && ASC->GetAnimatingAbility() == Ability && ASC->GetCurrentMontage() == PreparationMontage)
 		ASC->CurrentMontageStop(0.f);
 	PreparationMontageTask->EndTask();
 	PreparationMontageTask = nullptr;

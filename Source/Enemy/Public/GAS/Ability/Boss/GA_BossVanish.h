@@ -1,6 +1,7 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
+#include "BossAI/BossDeckPatternComponent.h"
 #include "GAS/Ability/Boss/GA_BossBasicAttack.h"
 #include "GA_BossVanish.generated.h"
 
@@ -32,6 +33,7 @@ protected:
 	virtual bool PlayAttackMontage(const FEnemyBasicAttackExecutionData& AttackData) override;
 	virtual bool IsHitScanAllowed() const override { return bAttackMontageStarted; }
 	virtual void HandleRevealedAtDestination();
+	virtual bool SupportsDeckVariants() const { return true; }
 	bool StartPreparedRelocation();
 	bool CanAttackFromCurrentPosition() const;
 	virtual float GetAttackRangeInset() const { return 0.f; }
@@ -45,6 +47,7 @@ protected:
 	UFUNCTION() void OnRelocationFailed();
 	UFUNCTION() void OnVanishDeparture(FVector Location);
 	UFUNCTION() void OnVanishArrival(FVector Location);
+	UFUNCTION() void OnBeforeVanishReveal();
 
 	/** Used for both the initial wait of ChainVanish and the cooldown after its attack. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Boss|Cooldown", meta = (ClampMin = "0.0", Units = "s"))
@@ -71,9 +74,15 @@ private:
 	bool bAttackMontageStarted = false;
 	bool bConsumedVanish = false;
 	TWeakObjectPtr<AActor> VanishTarget;
-	TWeakObjectPtr<AAIController> FocusController;
 	FTimerHandle TargetValidationTimer;
+	FTimerHandle VariantTimer;
+	FBossDeckPatternCue VariantCue;
+	FDeckWalkLocation DepartureFloor;
+	FDeckWalkLocation ArrivalFloor;
+	bool bShowedVariant = false;
 	void ValidateLockedTarget();
+	void FinishWake();
+	void TryVanishStrike();
 };
 
 /** Front-placement variant. Its initial destination relation remains authored by the BT selector. */

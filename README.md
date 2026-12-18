@@ -27,5 +27,5 @@ $ubtPath = Join-Path $engineRoot 'Engine\Binaries\DotNET\UnrealBuildTool\UnrealB
 
 - [프로젝트 문서](docs/README.md)
 - [서버 빌드 및 패키징 가이드](Scripts/SERVER_BUILD.md)
-- [Git LFS 저장 경로와 점검 방법](docs/Git_LFS_Disk_Recovery.md)
+- [Git LFS 저장 경로와 점검 방법](docs/00_Project/GitWorkflow.md)
 - [라이선스 및 서드파티 고지](THIRD_PARTY_NOTICES.md)

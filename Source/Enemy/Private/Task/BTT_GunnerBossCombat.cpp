@@ -1,4 +1,4 @@
-#include "Task/BTT_GunnerBossCombat.h"
+﻿#include "Task/BTT_GunnerBossCombat.h"
 #include "BossAI/GunnerBossEnemy.h"
 #include "BossAI/BossGunCombatComponent.h"
 #include "BossAI/BossGunMovementComponent.h"
@@ -6,6 +6,7 @@
 #include "AbilitySystemComponent.h"
 #include "AIController.h"
 #include "BaseGameplayTags.h"
+#include "GAS/Ability/Boss/GA_BossDeckPattern.h"
 
 namespace
 {
@@ -48,11 +49,28 @@ void UBTT_GunnerBossCombat::TickTask(UBehaviorTreeComponent& OwnerComp, uint8* N
 	if (Boss->GunCombat->IsAttackLocked() || ASC->HasMatchingGameplayTag(State_Boss_Busy)) return;
 	AActor* Target = Boss->GetBossCombatTarget();
 	if (!Boss->GunCombat->IsRuntimeValid(Target)) { Boss->GunMovement->Stop(); return; }
-	const EBossGunMovementResult Position = Boss->GunMovement->UpdatePosition(Target, DeltaSeconds);
 	DecisionRemaining -= DeltaSeconds;
-	if (Position != EBossGunMovementResult::Ready || DecisionRemaining > 0.f) return;
+	if (DecisionRemaining <= 0.f)
+	{
+		auto* Patterns = Boss->GetDeckPatterns();
+		ADeckEnemy* Support = nullptr;
+		FDeckWalkLocation Floor;
+		FBossDeckPatternCue Cue;
+		if (const auto* Spec = ASC->FindAbilitySpecFromClass(UGA_BossDeckPattern::StaticClass()); Spec
+			&& ((Patterns->NeedsReload() && Patterns->ResolveFloor(*Boss, Floor)) || Patterns->BuildSignal(Support, Floor, Cue))
+			&& ASC->TryActivateAbility(Spec->Handle))
+		{
+			DecisionRemaining = FMath::Max(AttackDecisionInterval, KINDA_SMALL_NUMBER);
+			return;
+		}
+	}
+	const EBossGunMovementResult Position = Boss->GunMovement->UpdatePosition(Target, DeltaSeconds);
+	if (DecisionRemaining > 0.f) return;
 	DecisionRemaining = FMath::Max(AttackDecisionInterval, KINDA_SMALL_NUMBER);
+	if (Position != EBossGunMovementResult::Ready) return;
 	if (!Boss->GunCombat->CanStart(Target)) return;
+	if (Boss->GunCombat->NextAction() == UBossGunCombatComponent::EAction::Burst
+		&& ActivateTagged(*ASC, GunnerBossTags::Burst)) return;
 	ActivateTagged(*ASC, GunnerBossTags::Shot);
 }
 

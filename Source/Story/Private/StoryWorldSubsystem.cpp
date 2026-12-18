@@ -1,7 +1,9 @@
-#include "StoryWorldSubsystem.h"
+﻿#include "StoryWorldSubsystem.h"
 
 #include "EngineUtils.h"
 #include "StorySubsystem.h"
+#include "StoryFacadeSubsystem.h"
+#include "SinglePlayer/SWSinglePlayerSubsystem.h"
 #include "StoryStateReplicator.h"
 
 bool UStoryWorldSubsystem::ShouldCreateSubsystem(UObject* Outer) const
@@ -23,7 +25,11 @@ void UStoryWorldSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 
 	if (UGameInstance* GameInstance = InWorld.GetGameInstance())
 	{
-		if (UStorySubsystem* Story = GameInstance->GetSubsystem<UStorySubsystem>())
+		if (USWSinglePlayerSubsystem::GetActive(&InWorld))
+		{
+			GameInstance->GetSubsystem<UStoryFacadeSubsystem>()->StartNewCampaign();
+		}
+		else if (UStorySubsystem* Story = GameInstance->GetSubsystem<UStorySubsystem>())
 		{
 			Story->InitializeConfiguredProgress();
 		}

@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
@@ -10,7 +10,7 @@ class UStaticMeshComponent;
 class UMaterialInstanceDynamic;
 
 UENUM(BlueprintType)
-enum class EBossGunAimPhase : uint8 { Hidden, Tracking, Locked, Recovery };
+enum class EBossGunAimPhase : uint8 { Hidden, Tracking, Locked, Recovery, Feint };
 
 USTRUCT()
 struct FBossGunAimVisualState
@@ -23,11 +23,11 @@ struct FBossGunAimVisualState
 	UPROPERTY() FVector_NetQuantize End = FVector::ZeroVector;
 	UPROPERTY() FVector_NetQuantize LocalEnd = FVector::ZeroVector;
 	UPROPERTY() bool bDeckLocalEnd = false;
+	UPROPERTY() FVector_NetQuantizeNormal LockedLocalDirection = FVector::ForwardVector;
+	UPROPERTY() float LockedTraceLength = 0.f;
 	UPROPERTY() float PhaseStartTime = 0.f;
 	UPROPERTY() float PhaseEndTime = 0.f;
 	UPROPERTY() uint32 ShotSerial = 0;
-	UPROPERTY() FVector_NetQuantize ShotStart = FVector::ZeroVector;
-	UPROPERTY() FVector_NetQuantize ShotEnd = FVector::ZeroVector;
 	UPROPERTY() float ShotTime = 0.f;
 	UPROPERTY() TObjectPtr<USceneComponent> EndAnchor;
 	UPROPERTY() FName EndBone;
@@ -47,9 +47,12 @@ public:
 	void Initialize(AGunnerBossEnemy* Boss, FName Socket, const FGunnerBossRaySettings& Ray);
 	void SetAim(EBossGunAimPhase Phase, const FVector& End, float StartTime, float EndTime,
 		USceneComponent* EndAnchor = nullptr, FName EndBone = NAME_None, float PlannedShotTime = -1.f);
+	void SetLockedAim(USceneComponent* Deck, const FVector& LocalDirection, float TraceLength,
+		float StartTime, float EndTime, float PlannedShotTime);
 	void ShowShot(const FVector& Start, const FVector& End, USceneComponent* EndAnchor = nullptr, FName EndBone = NAME_None);
 	bool ResolveEndpoints(FVector& OutStart, FVector& OutEnd) const;
 	bool IsVisibleAt(float ServerSeconds) const;
+	static float CameraScale(const UObject* Context, const FVector& Origin);
 	/** Normal completion and cancellation both hide and destroy the cylinder immediately. */
 	void FinishPresentation(bool bCancelled = true);
 	virtual void Tick(float DeltaSeconds) override;
@@ -59,6 +62,10 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> ShotCylinder;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> ShotMaterialInstance;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Pulse;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> PulseMaterial;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Glint;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> GlintMaterial;
 	UPROPERTY(ReplicatedUsing = OnRep_VisualState) FBossGunAimVisualState VisualState;
 	UFUNCTION() void OnRep_VisualState();
 private:

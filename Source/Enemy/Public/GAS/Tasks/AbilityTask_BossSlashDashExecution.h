@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "Abilities/Tasks/AbilityTask.h"
@@ -40,6 +40,7 @@ protected:
 	void StartChargingCue();
 	void StopChargingCue();
 	void BeginWindupHold();
+	void UpdateWindupFacing();
 	void ReleaseWindupAndBeginDash();
 	void BeginDash();
 	void MarkSlashFinished();
@@ -140,7 +141,7 @@ protected:
 	float DashTickInterval = 1.0f / 60.0f;
 	TEnumAsByte<EMovementMode> CachedMovementMode = MOVE_Walking;
 	uint8 CachedCustomMovementMode = 0;
-	float CachedMaxWalkSpeed = 0.0f;
+	float CachedBaseMovementSpeed = 0.0f;
 	int32 NextPathInstanceId = 0;
 	TEnumAsByte<ECollisionResponse> CachedPawnCollisionResponse = ECR_Block;
 	EDashSlashPhase Phase = EDashSlashPhase::Inactive;

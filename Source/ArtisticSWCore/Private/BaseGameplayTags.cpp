@@ -1,4 +1,4 @@
-#include "BaseGameplayTags.h"
+﻿#include "BaseGameplayTags.h"
 UE_DEFINE_GAMEPLAY_TAG(State_Status, "State.Status");
 UE_DEFINE_GAMEPLAY_TAG(State_Status_Stun, "State.Status.Stun");
 UE_DEFINE_GAMEPLAY_TAG(State_Status_Poison, "State.Status.Poison");
@@ -76,6 +76,7 @@ UE_DEFINE_GAMEPLAY_TAG(GameplayAbility_Boss_ChainVanish, "GameplayAbility.Boss.C
 UE_DEFINE_GAMEPLAY_TAG(GameplayAbility_Boss_DashSlash, "GameplayAbility.Boss.DashSlash");
 UE_DEFINE_GAMEPLAY_TAG(GameplayAbility_Boss_ChainSlashDash, "GameplayAbility.Boss.ChainSlashDash");
 UE_DEFINE_GAMEPLAY_TAG(Cooldown_Boss_BasicAttack_Combo, "Cooldown.Boss.BasicAttack.Combo");
+UE_DEFINE_GAMEPLAY_TAG(Cooldown_Boss_BasicAttack_CloseSweep, "Cooldown.Boss.BasicAttack.CloseSweep");
 UE_DEFINE_GAMEPLAY_TAG(GameplayAbility_Enemy_Buff_MoveSpeed, "GameplayAbility.Enemy.Buff.MoveSpeed");
 UE_DEFINE_GAMEPLAY_TAG(GameplayAbility_Player_Roll, "GameplayAbility.Player.Roll");
 UE_DEFINE_GAMEPLAY_TAG(Cooldown_Enemy_BasicAttack, "Cooldown.Enemy.BasicAttack");

@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "DeckAI/DeckWaypointMovementInterface.h"
@@ -8,6 +8,7 @@
 #include "DeckRangedEnemy.generated.h"
 
 class AEnemyShip;
+class UMaterialInterface;
 class UDeckEnemyNavigationComponent;
 class UDeckWalkRouteComponent;
 class UDeckEnemyCombatComponent;
@@ -60,6 +61,10 @@ public:
 	virtual void PostNetReceive() override;
 
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	/** Optional local, cosmetic trail on this variant's arrows. */
+	UPROPERTY(EditDefaultsOnly, Category = "Deck AI|Presentation")
+	TObjectPtr<UMaterialInterface> ArrowTrailMaterial;
+
 	void PrepareForPool();
 	bool ActivateFromPool(AEnemyShip* InHostShip, int32 InitialWaypointId, int32 RandomSeed,
 		const FTransform* ReservedTransform = nullptr);
@@ -73,6 +78,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Deck AI|Pool")
 	bool IsPoolActive() const { return bPoolActive; }
 	bool IsPoolDeathHandled() const { return bDeathHandled; }
+	uint32 GetPoolActivationGeneration() const { return PoolNetState.ActivationGeneration; }
 
 	UFUNCTION(BlueprintPure, Category = "Deck AI|Pool")
 	float GetReturnToPoolAfterDeathDelay() const { return ReturnToPoolAfterDeathDelay; }

@@ -1,17 +1,19 @@
-// Fill out your copyright notice in the Description page of Project Settings.
+﻿// Fill out your copyright notice in the Description page of Project Settings.
 
 #pragma once
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
 #include "GameplayTagContainer.h"
+#include "UI/SWObjectiveEntry.h"
 #include "PlayerHUDWidget.generated.h"
 
 /**
- * 
+ *
  */
 class ABasePlayer;
 class UBorder;
+class UVerticalBox;
 class UQuickSlotEntryWidget;
 class UWeaponQuickSlotWidget;
 class UInventoryPanelWidget;
@@ -42,10 +44,15 @@ class CLASSFEATURE_API UPlayerHUDWidget : public UUserWidget
 
 public:
 	UPlayerHUDWidget(const FObjectInitializer& ObjectInitializer);
+	virtual void NativePreConstruct() override;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 
 	void InitializeForPlayer(ABasePlayer* InPlayer);
+	void RefreshLevelObjective();
+	bool AddObjective(FName Id);
+	bool CompleteObjective(FName Id);
+	void NotifyObjectiveEvent(ESWObjectiveEvent Event);
 
 	void SetInventoryVisible(bool bVisible);
 	bool IsInventoryVisible() const;
@@ -99,6 +106,64 @@ protected:
 
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UCanvasPanel> RootCanvasPanel;
+
+	/** Target map for single player and direct PIE preview. None disables the list. */
+	UPROPERTY(EditDefaultsOnly, Category = "Level Objective")
+	TSoftObjectPtr<UWorld> ObjectiveLevel;
+
+	UPROPERTY(EditDefaultsOnly, Category="Level Objective", meta=(TitleProperty="Id"))
+	TArray<FSWObjectiveDefinition> ObjectiveDefinitions;
+
+	UPROPERTY(EditDefaultsOnly, Category="Objective Style", meta=(ShowOnlyInnerProperties))
+	FSWObjectiveStyle ObjectiveStyle;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Objective Animation", meta = (ClampMin = "0", Units = "s"))
+	float ObjectiveIntroDuration = 0.25f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Objective Animation", meta=(ClampMin="0"))
+	float ObjectiveLift = 8.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Objective Animation", meta=(ClampMin="0", Units="s"))
+	float CheckHoldDuration = 0.55f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Objective Animation", meta=(ClampMin="0", Units="s"))
+	float ObjectiveFadeDuration = 0.20f;
+
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(EditDefaultsOnly, Category="Objective Preview")
+	bool bPreviewCannon = false;
+
+	UPROPERTY(EditDefaultsOnly, Category="Objective Preview", meta=(ClampMin="1", ClampMax="3"))
+	int32 PreviewRowCount = 2;
+
+	/** 1-based checked row in Designer. 0 shows no check. */
+	UPROPERTY(EditDefaultsOnly, Category="Objective Preview", meta=(ClampMin="0", ClampMax="3"))
+	int32 PreviewCompletedRow = 0;
+#endif
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> LevelObjectivePanel;
+
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UVerticalBox> ObjectiveList;
+
+	FSWObjectiveProgress& GetProgress();
+	FSWObjectiveProgress PreviewProgress;
+	const FSWObjectiveDefinition* FindObjective(FName Id) const;
+	void UpdateObjectivePawn(APawn* Pawn);
+	void DrawObjectiveRows(const TArray<FName>& Ids);
+	void TickObjectiveRows(float DeltaTime);
+	void ResetObjectiveAnimations();
+	USWObjectiveEntry* GetObjectiveRow(int32 Index) const;
+	TArray<FName> DisplayedObjectives;
+	TArray<FName> CheckingObjectives;
+	TArray<FName> PendingChecks;
+	TArray<FName> EnteringObjectives;
+	float IntroElapsed = 0.f;
+	float CheckElapsed = 0.f;
+	bool bObjectiveVisible = false;
+	bool bChangingToCannon = false;
+	friend class FLevelObjectiveHUDTest;
 
 	/** Optional designer instance. A runtime instance is added to RootCanvasPanel when omitted. */
 	UPROPERTY(meta = (BindWidgetOptional))

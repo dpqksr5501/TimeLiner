@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
@@ -7,6 +7,19 @@
 
 class UAnimMontage;
 class USoundBase;
+class USoundAttenuation;
+
+UENUM()
+enum class EGunnerImpact : uint8 { Miss, Character, Wood, Metal, Water, Other };
+
+USTRUCT(BlueprintType)
+struct ENEMY_API FGunnerImpactFeedback
+{
+	GENERATED_BODY()
+	UPROPERTY(EditAnywhere, Category = "Impact") TObjectPtr<USoundBase> Sound;
+	UPROPERTY(EditAnywhere, Category = "Impact") TObjectPtr<class UNiagaraSystem> Effect;
+	UPROPERTY(EditAnywhere, Category = "Impact", meta = (ClampMin = "0.01")) float Scale = 0.32f;
+};
 class UNiagaraSystem;
 class UMaterialInterface;
 
@@ -83,13 +96,25 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Gun") bool bTraceComplex = true;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Gun", meta = (ClampMin = "0.01", Units = "s"))
 	float AimUpdateInterval = 0.05f;
-	/** Red ray is drawn locally on every client without a mesh, material or Niagara asset. */
+	/** Clients render the beam and dot from the replicated attack state. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Presentation") FGunnerBossRaySettings Ray;
 	/** Optional cosmetics; played on rendering peers only after an authoritative shot. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Presentation") TObjectPtr<USoundBase> ShotSound;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Presentation") TObjectPtr<UNiagaraSystem> MuzzleFlash;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Presentation", meta = (ClampMin = "0.01")) float MuzzleFlashScale = 0.35f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Presentation", meta = (Categories = "GameplayCue.Impact")) FGameplayTag ImpactCue;
+	// Explicit opt-in keeps other skins on the old single-shot contract.
+	UPROPERTY(EditAnywhere, Category = "Commander") bool bCommanderPatterns = false;
+	UPROPERTY(EditAnywhere, Category = "Commander") TObjectPtr<USoundAttenuation> SpatialAttenuation;
+	UPROPERTY(EditAnywhere, Category = "Commander") TObjectPtr<USoundBase> AimSound;
+	UPROPERTY(EditAnywhere, Category = "Commander") TObjectPtr<USoundBase> CommandSound;
+	UPROPERTY(EditAnywhere, Category = "Commander") TObjectPtr<UNiagaraSystem> Smoke;
+	UPROPERTY(EditAnywhere, Category = "Commander") FGunnerImpactFeedback CharacterHit;
+	UPROPERTY(EditAnywhere, Category = "Commander") FGunnerImpactFeedback WoodHit;
+	UPROPERTY(EditAnywhere, Category = "Commander") FGunnerImpactFeedback MetalHit;
+	UPROPERTY(EditAnywhere, Category = "Commander") FGunnerImpactFeedback WaterHit;
+	UPROPERTY(EditAnywhere, Category = "Commander") FGunnerImpactFeedback OtherHit;
+	const FGunnerImpactFeedback* ImpactFor(EGunnerImpact Kind) const;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Attacks") FGunnerBossShotPattern Basic;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Attacks") FGunnerBossShotPattern Burst;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Attacks", meta = (ClampMin = "1", ClampMax = "16"))

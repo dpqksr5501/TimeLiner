@@ -1,7 +1,8 @@
-// Fill out your copyright notice in the Description page of Project Settings.
+﻿// Fill out your copyright notice in the Description page of Project Settings.
 
 
 #include "Ship.h"
+#include "ShipBoardingPoint.h"
 #include "Development/SWDevelopmentOptions.h"
 #include "WeaponInputAbilitySystemComponent.h"
 #include "MountedDamageUserInterface.h"
@@ -366,9 +367,9 @@ AShip::AShip()
 		// Keep deck collision as a kinematic follower instead of welding it into
 		// the network-predicted buoyancy body and changing mass/inertia.
 		DeckMesh->BodyInstance.bAutoWeld = false;
+		// ShipDeck already specifies WorldDynamic. SetCollisionObjectType clears the profile name.
 		DeckMesh->SetCollisionProfileName(TEXT("ShipDeck"));
 		DeckMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
-		DeckMesh->SetCollisionObjectType(ECC_WorldDynamic);
 		DeckMesh->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
 		DeckMesh->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
 		DeckMesh->SetCollisionResponseToChannel(ECC_Arrow, ECR_Block);
@@ -540,8 +541,62 @@ void AShip::ConfigureLevelChildActorsForServerReplication()
 	}
 }
 
+void AShip::InitializeShipNetworkPhysics()
+{
+	if (!NetworkPhysicsComponent || !UPhysicsSettings::Get()->PhysicsPrediction.bEnablePhysicsPrediction)
+	{
+		return;
+	}
+
+	// The component sends the implementation to the physics thread during its BeginPlay.
+	if (!ensureMsgf(!NetworkPhysicsComponent->HasBegunPlay(),
+		TEXT("Ship Network Physics history must be registered before component BeginPlay: %s"), *GetName()))
+	{
+		return;
+	}
+
+	FPhysScene* PhysScene = GetWorld()->GetPhysicsScene();
+	Chaos::FPhysicsSolver* Solver = PhysScene ? PhysScene->GetSolver() : nullptr;
+	if (!Solver)
+	{
+		return;
+	}
+
+	ShipPhysicsAsync = Solver->CreateAndRegisterSimCallbackObject_External<FShipPhysicsAsync>();
+	if (ShipPhysicsAsync)
+	{
+		SetShipPhysicsObject(bShipRuntimePhysicsEnabled && BuoyancyRoot
+			? BuoyancyRoot->GetPhysicsObjectByName(NAME_None) : nullptr);
+		NetworkPhysicsComponent->CreateDataHistory(ShipPhysicsAsync);
+		NetworkPhysicsComponent->SetCompareStateToTriggerRewind(true, true);
+	}
+}
+
+void AShip::SyncNetworkPhysicsLocalRelay()
+{
+	if (NetworkPhysicsComponent)
+	{
+		NetworkPhysicsComponent->SetIsRelayingLocalInputs(
+			HasAuthority() ? GetController() == nullptr : IsLocallyControlled());
+	}
+}
+
+void AShip::SetShipPhysicsObject(Chaos::FConstPhysicsObjectHandle PhysicsObject)
+{
+	if (ShipPhysicsAsync)
+	{
+		ShipPhysicsAsync->SetPhysicsObject(PhysicsObject);
+	}
+	if (NetworkPhysicsComponent)
+	{
+		NetworkPhysicsComponent->SetPhysicsObject(PhysicsObject);
+	}
+}
+
 void AShip::BeginPlay()
 {
+	InitializeShipNetworkPhysics();
+	SyncNetworkPhysicsLocalRelay();
 	Super::BeginPlay();
 
 	// Report rams from the main physics body. Enemy charge enables its own notifications.
@@ -562,7 +617,6 @@ void AShip::BeginPlay()
 		}
 		DeckMesh->SetCollisionProfileName(TEXT("ShipDeck"));
 		DeckMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
-		DeckMesh->SetCollisionObjectType(ECC_WorldDynamic);
 		DeckMesh->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
 		DeckMesh->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
 		DeckMesh->SetCollisionResponseToChannel(ECC_Arrow, ECR_Block);
@@ -638,51 +692,6 @@ void AShip::BeginPlay()
 	{
 		LegacyBuoyancy->SetComponentTickEnabled(false);
 		LegacyBuoyancy->Deactivate();
-	}
-
-	bool bPredictionEnabled = UPhysicsSettings::Get()->PhysicsPrediction.bEnablePhysicsPrediction;
-	/* Network Physics initialization diagnostic log disabled after validation.
-	UE_LOG(LogTemp, Warning, TEXT("[GT] AShip::BeginPlay - PhysicsPrediction Enabled Flag: %s | NetworkPhysicsComponent: %s"), 
-		bPredictionEnabled ? TEXT("True") : TEXT("False"), 
-		NetworkPhysicsComponent ? TEXT("Valid") : TEXT("Null"));
-	*/
-
-	if (bPredictionEnabled && NetworkPhysicsComponent)
-	{
-		if (UWorld* World = GetWorld())
-		{
-			if (FPhysScene* PhysScene = World->GetPhysicsScene())
-			{
-				if (Chaos::FPhysicsSolver* Solver = PhysScene->GetSolver())
-				{
-					ShipPhysicsAsync = Solver->CreateAndRegisterSimCallbackObject_External<FShipPhysicsAsync>();
-					if (ShipPhysicsAsync)
-					{
-						if (BuoyancyRoot)
-						{
-							ShipPhysicsAsync->SetPhysicsObject(BuoyancyRoot->GetPhysicsObjectByName(NAME_None));
-						}
-						NetworkPhysicsComponent->CreateDataHistory(ShipPhysicsAsync);
-						NetworkPhysicsComponent->SetCompareStateToTriggerRewind(true, true);
-						/* Network Physics initialization diagnostic log disabled after validation.
-						UE_LOG(LogTemp, Warning, TEXT("[GT] AShip::BeginPlay - SUCCESSFULLY registered ShipPhysicsAsync and bound to NetworkPhysicsComponent! (Simulated Proxy Rollback Enabled)"));
-						*/
-					}
-					else
-					{
-						/* Network Physics initialization diagnostic log disabled after validation.
-						UE_LOG(LogTemp, Error, TEXT("[GT] AShip::BeginPlay - FAILED to create/register SimCallbackObject FShipPhysicsAsync!"));
-						*/
-					}
-				}
-			}
-		}
-	}
-	else
-	{
-		/* Network Physics initialization diagnostic log disabled after validation.
-		UE_LOG(LogTemp, Error, TEXT("[GT] AShip::BeginPlay - CRITICAL: Skipping Network Physics registration! (Prediction flag disabled or Component null)"));
-		*/
 	}
 
 	ReplicatedState.Location = GetActorLocation();
@@ -986,17 +995,6 @@ void AShip::Tick(float DeltaTime)
 		CurrentExternalAcceleration.Z = 0.0f;
 		CurrentExternalAcceleration = CurrentExternalAcceleration.GetClampedToMaxSize(FMath::Max(0.0f, MaxExternalAcceleration));
 
-		if (IsLocallyControlled())
-		{
-			if (FAsyncInputShip* AsyncInput = ShipPhysicsAsync->GetProducerInputData_External())
-			{
-				const bool bSuppressPropulsion = IsPropulsionSuppressed();
-				AsyncInput->MovementInput = bSuppressPropulsion ? 0.0f : CurrentMoveInput;
-				AsyncInput->SteeringInput = bSuppressPropulsion ? 0.0f : CurrentTurnInput;
-				AsyncInput->bHasLocalController = true; // 로컬 컨트롤러 조종 여부 릴레이
-			}
-		}
-
 		// 2. 물리 틱용 기초 구조 정보 및 파도 파라미터 마샬링 (모든 권한/제어 상태에서 강제 전송 및 물리 캐시 다이렉트 주입)
 		{
 			// 로컬에서 임시 파도/폰툰 취합
@@ -1132,6 +1130,14 @@ void AShip::Tick(float DeltaTime)
 			// A. 비동기 인풋 버퍼(GetProducerInputData_External)가 유효하다면 인풋 히스토리에 적재
 			if (FAsyncInputShip* AsyncInput = ShipPhysicsAsync->GetProducerInputData_External())
 			{
+				// An unpossessed server ship owns neutral input so the last driver input cannot be extrapolated.
+				const bool bAuthoritativeIdle = HasAuthority() && !GetController();
+				AsyncInput->bHasLocalController = IsLocallyControlled() || bAuthoritativeIdle;
+				AsyncInput->bSuppressPropulsion = IsPropulsionSuppressed();
+				const bool bUseControlInput = AsyncInput->bHasLocalController && !bAuthoritativeIdle
+					&& !AsyncInput->bSuppressPropulsion;
+				AsyncInput->MovementInput = bUseControlInput ? CurrentMoveInput : 0.0f;
+				AsyncInput->SteeringInput = bUseControlInput ? CurrentTurnInput : 0.0f;
 				AsyncInput->ExternalAcceleration = CurrentExternalAcceleration;
 				AsyncInput->bApplyAuthoritativeExternalAcceleration = HasAuthority();
 				AsyncInput->BlastAcceleration = CurrentBlastAcceleration;
@@ -1216,19 +1222,13 @@ void AShip::SetShipRuntimePhysicsEnabled(bool bEnabled)
 	{
 		BuoyancyRoot->SetPhysicsLinearVelocity(FVector::ZeroVector);
 		BuoyancyRoot->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
-		if (ShipPhysicsAsync)
-		{
-			ShipPhysicsAsync->SetPhysicsObject(nullptr);
-		}
+		SetShipPhysicsObject(nullptr);
 		BuoyancyRoot->SetSimulatePhysics(false);
 		return;
 	}
 
 	BuoyancyRoot->SetSimulatePhysics(true);
-	if (ShipPhysicsAsync)
-	{
-		ShipPhysicsAsync->SetPhysicsObject(BuoyancyRoot->GetPhysicsObjectByName(NAME_None));
-	}
+	SetShipPhysicsObject(BuoyancyRoot->GetPhysicsObjectByName(NAME_None));
 	BuoyancyRoot->WakeAllRigidBodies();
 }
 
@@ -1352,11 +1352,7 @@ void AShip::PossessedBy(AController* NewController)
 	CurrentAIPropulsionScale = 1.0f;
 	CurrentAITurnScale = 1.0f;
 
-	if (NetworkPhysicsComponent)
-	{
-		// 서버 측에서는 로컬 입력 릴레이를 해제 (RPC 수신 및 로컬 예측은 클라이언트 책임)
-		NetworkPhysicsComponent->SetIsRelayingLocalInputs(false);
-	}
+	SyncNetworkPhysicsLocalRelay();
 
 	if (const APlayerController* PlayerController = Cast<APlayerController>(NewController))
 	{
@@ -1398,12 +1394,8 @@ void AShip::UnPossessed()
 	CurrentAIPropulsionScale = 1.0f;
 	CurrentAITurnScale = 1.0f;
 
-	if (NetworkPhysicsComponent)
-	{
-		NetworkPhysicsComponent->SetIsRelayingLocalInputs(false);
-	}
-
 	Super::UnPossessed();
+	SyncNetworkPhysicsLocalRelay();
 }
 
 void AShip::SetAISafetyControl(const FShipAISafetyControl& Control)
@@ -2851,8 +2843,8 @@ void AShip::OnRep_RidingPlayer(APawn* OldRidingPlayer)
 {
 	UpdateHelmInteractionAvailability();
 
-	// UE_LOG(LogTemp, Log, TEXT("AShip: [CLIENT] OnRep_RidingPlayer. OldRidingPlayer: %s, RidingPlayer: %s"), 
-	// 	OldRidingPlayer ? *OldRidingPlayer->GetName() : TEXT("Null"), 
+	// UE_LOG(LogTemp, Log, TEXT("AShip: [CLIENT] OnRep_RidingPlayer. OldRidingPlayer: %s, RidingPlayer: %s"),
+	// 	OldRidingPlayer ? *OldRidingPlayer->GetName() : TEXT("Null"),
 	// 	RidingPlayer ? *RidingPlayer->GetName() : TEXT("Null"));
 
 	APlayerController* LocalPC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
@@ -2906,17 +2898,12 @@ void AShip::OnRep_Controller()
 	}
 	Super::OnRep_Controller();
 
-	if (NetworkPhysicsComponent)
-	{
-		bool bRelay = IsLocallyControlled();
-		NetworkPhysicsComponent->SetIsRelayingLocalInputs(bRelay);
-		/* Network Physics input relay diagnostic log disabled after validation.
-		UE_LOG(LogTemp, Warning, TEXT("[CLIENT-GT] OnRep_Controller - SetIsRelayingLocalInputs: %s"), bRelay ? TEXT("True") : TEXT("False"));
-		*/
-	}
+	SyncNetworkPhysicsLocalRelay();
 
 	if (Controller == nullptr)
 	{
+		CurrentMoveInput = 0.0f;
+		CurrentTurnInput = 0.0f;
 		APlayerController* LocalPC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
 		if (LocalPC && LocalPC->IsLocalController() && RidingPlayer)
 		{
@@ -3317,7 +3304,8 @@ void AShip::BoardFromSea(AActor* Interactor)
 
 void AShip::BoardFromSeaAt(AActor* Interactor, USceneComponent* Destination)
 {
-	if (!HasAuthority() || !AllowsPlayerBoarding() || !IsValid(Interactor) || Interactor->GetWorld() != GetWorld())
+	if (!HasAuthority() || !AllowsPlayerBoarding() || IsSinking() || IsHidden() || !GetActorEnableCollision()
+		|| !IsValid(Interactor) || Interactor->GetWorld() != GetWorld())
 	{
 		return;
 	}
@@ -3325,20 +3313,36 @@ void AShip::BoardFromSeaAt(AActor* Interactor, USceneComponent* Destination)
 	FVector Location = Destination ? Destination->GetComponentLocation() : GetActorLocation() + FVector(0, 0, 200);
 	const float Yaw = Destination ? Destination->GetComponentRotation().Yaw : GetActorRotation().Yaw;
 	const FRotator Rotation(0, Yaw, 0);
-	if (!GetWorld()->FindTeleportSpot(Interactor, Location, Rotation))
+	auto* Rider = Cast<IMountedDamageUserInterface>(Interactor);
+	const bool bMover = Rider && Rider->UsesMoverMounts();
+	ACharacter* Character = Cast<ACharacter>(Interactor);
+	// Mover resolves the landing later, when the ship and other passengers may have moved.
+	const bool bDeckArrival = Character && SWShipBoarding::GetArrivalShip(Destination) == this;
+	if (bDeckArrival && !bMover)
+	{
+		FTransform Target(Rotation, Location);
+		FHitResult DeckHit;
+		if (!SWShipBoarding::ResolveLanding(*this, *Character, Target, DeckHit))
+		{
+			UE_LOG(LogTemp, Warning, TEXT("No walkable sea boarding destination on %s for %s."), *GetName(), *Character->GetName());
+			return;
+		}
+		Location = Target.GetLocation();
+	}
+	else if (!bDeckArrival && !GetWorld()->FindTeleportSpot(Interactor, Location, Rotation))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("No clear sea boarding destination on %s for %s."),
 			*GetName(), *GetNameSafe(Interactor));
 		return;
 	}
 
-	if (auto* Rider = Cast<IMountedDamageUserInterface>(Interactor); Rider && Rider->UsesMoverMounts())
+	if (bMover)
 	{
 		Rider->QueueMountedMove(nullptr, nullptr, Destination, FTransform(Rotation, Location));
 	}
 	else if (Interactor->TeleportTo(Location, Rotation))
 	{
-		if (ACharacter* Character = Cast<ACharacter>(Interactor))
+		if (Character)
 		{
 			Character->GetCharacterMovement()->StopMovementImmediately();
 			Character->GetCharacterMovement()->SetMovementMode(MOVE_Walking);

@@ -1,10 +1,12 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "BaseEnemy.h"
 #include "DeckAI/DeckWalkTypes.h"
 #include "DeckAI/DeckWaypointMovementInterface.h"
 #include "BossAI/BossDeckPointSelector.h"
+#include "BossAI/BossDeckPatternComponent.h"
+#include "IncomingDamageMultiplierInterface.h"
 #include "ShipBossEnemy.generated.h"
 
 USTRUCT()
@@ -39,7 +41,7 @@ class UPrimitiveComponent;
 
 /** Server-authored boss pawn whose tactical positions live on a moving enemy ship. */
 UCLASS(Blueprintable)
-class ENEMY_API AShipBossEnemy : public ABaseEnemy, public IDeckWaypointMovementInterface
+class ENEMY_API AShipBossEnemy : public ABaseEnemy, public IDeckWaypointMovementInterface, public IIncomingDamageMultiplierInterface
 {
 	GENERATED_BODY()
 
@@ -64,6 +66,11 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Boss|Summon", meta=(ClampMin="0", ClampMax="8"))
 	int32 AdditionalSummonPoolCapacity = 0;
 	float GetBalancedBossAttackCoefficient(float Fallback, bool bMajorAttack) const;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Boss|Deck Patterns")
+	FBossDeckPatternSettings DeckPatterns;
+	UBossDeckPatternComponent* GetDeckPatterns() const { return DeckPatternComponent; }
+	const TArray<TWeakObjectPtr<ADeckEnemy>>& GetPatternSummons() const { return SummonedDeckEnemies; }
+	virtual bool BlockIncomingDamage(const FGameplayEffectContextHandle& Context, bool bPeriodic) override;
 	float GetBalancedTelegraphDuration(float Fallback) const
 	{
 		return bUseEncounterBalance ? EncounterBalance.MajorAttackTelegraphSeconds : Fallback;
@@ -82,6 +89,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Boss|Target")
 	AActor* GetBossCombatTarget() const;
+
+	/** Aim once at the start of a committed melee action. AI focus resumes when the action ends. */
+	void FaceAttackTarget(const AActor* Target);
 
 	UFUNCTION(BlueprintPure, Category = "Boss|Ship")
 	AEnemyShip* GetHostShip() const { return HostShip; }
@@ -225,6 +235,9 @@ protected:
 	TObjectPtr<USamuraiDashRecoveryComponent> SamuraiDashRecoveryComponent;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Boss|Deck Recovery")
 	TObjectPtr<UBossDeckRecoveryComponent> DeckRecoveryComponent;
+
+	UPROPERTY(VisibleAnywhere, Category = "Boss|Deck Patterns")
+	TObjectPtr<UBossDeckPatternComponent> DeckPatternComponent;
 
 	/** Visual/cadence variations for the one currently equipped weapon. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Boss|Combat")

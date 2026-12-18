@@ -1,7 +1,8 @@
-#include "AI/BaseAIController.h"
+﻿#include "AI/BaseAIController.h"
 #include "BossAI/SamuraiDashRecoveryComponent.h"
 #include "BossAI/GunnerBossEnemy.h"
 #include "BossAI/BossGunCombatComponent.h"
+#include "BossAI/ShipBossEnemy.h"
 #include "DeckAI/DeckWaypointMovementInterface.h"
 #include "AbilitySystemComponent.h"
 #include "BaseGameplayTags.h"
@@ -43,6 +44,24 @@ ABaseAIController::ABaseAIController()
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = true;
 	SetupPerceptionSystem();
+}
+
+void ABaseAIController::UpdateControlRotation(float DeltaTime, bool bUpdatePawn)
+{
+	if (const auto* Enemy = Cast<ABaseEnemy>(GetPawn()))
+	{
+		const UAbilitySystemComponent* ASC = Enemy->GetAbilitySystemComponent();
+		const bool bBoss = Enemy->IsA<AShipBossEnemy>();
+		const bool bCommitted = ASC && (bBoss || Enemy->IsA<ADeckEnemy>()) && ASC->HasMatchingGameplayTag(State_Boss_Busy);
+		if (bCommitted || (bBoss && ASC && (ASC->HasMatchingGameplayTag(State_Status_Stun)
+			|| ASC->HasMatchingGameplayTag(State_Status_Knockback))))
+		{
+			// Boss attacks and signalled crew own their facing even when the BT retains focus.
+			SetControlRotation(Enemy->GetActorRotation());
+			return;
+		}
+	}
+	Super::UpdateControlRotation(DeltaTime, bUpdatePawn);
 }
 
 void ABaseAIController::Tick(float DeltaSeconds)

@@ -70,13 +70,15 @@ def main():
     ray = combat.get_editor_property('ray')
     ray.set_editor_property('shot_material', material)
     ray.set_editor_property('shot_color', unreal.LinearColor(1, 0.35, 0, 1))
-    ray.set_editor_property('shot_radius', 4.0)
-    ray.set_editor_property('shot_brightness', 6.0)
+    if not combat.get_editor_property('commander_patterns'):
+        ray.set_editor_property('shot_radius', 0.6)
+    ray.set_editor_property('shot_brightness', 4.5)
     ray.set_editor_property('pre_shot_show_time', 0.5)
     ray.set_editor_property('shot_lifetime', 1.0)
     combat.set_editor_property('ray', ray)
     combat.set_editor_property('muzzle_flash', flash)
-    combat.set_editor_property('muzzle_flash_scale', 0.35)
+    if not combat.get_editor_property('commander_patterns'):
+        combat.set_editor_property('muzzle_flash_scale', 0.35)
     save(combat)
 
     # Discover the actual combat routes used by every saved deck/boss Blueprint,

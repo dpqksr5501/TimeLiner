@@ -1,10 +1,11 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "ShipBoardingPoint.generated.h"
 
 class AShip;
+class ACharacter;
 class UInteractableComponent;
 class UBoxInteractableComponent;
 class UCapsuleInteractableComponent;
@@ -12,6 +13,15 @@ class UShapeComponent;
 class USceneComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
+
+namespace SWShipBoarding
+{
+	// Both movement backends resolve against the current ship pose at teleport time.
+	constexpr float FloorClearance = 2.15f;
+	WATERANDSHIP_API const AShip* GetArrivalShip(const USceneComponent* Frame);
+	WATERANDSHIP_API bool ResolveLanding(const AShip& Ship, const ACharacter& Character,
+		FTransform& Target, FHitResult& DeckHit);
+}
 
 UENUM(BlueprintType)
 enum class EBoardingInteractionShape : uint8
@@ -46,6 +56,7 @@ public:
 
 	// Wave motion can put a swimming pawn below the authored interaction shape.
 	static constexpr float SeaBoardingVerticalReach = 400.0f;
+	bool IsBoardingAvailable(const UPrimitiveComponent* Component) const;
 	bool IsWithinSeaBoardingReach(const UPrimitiveComponent* Component, const FVector& Origin, float Reach) const;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ship|Boarding|Interaction")
@@ -91,4 +102,3 @@ private:
 	void InitializeInteractionShapeComponents();
 	void RefreshInteractionShapeState();
 };
-
