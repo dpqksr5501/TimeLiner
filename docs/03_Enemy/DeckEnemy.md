@@ -6,6 +6,15 @@
 
 내비게이션은 목표 지점을 선점하고 대상 이동에 따라 경로를 다시 계산한다. 전투 컴포넌트는 쿨다운과 시야를 평가하고 공격 시작·확정·취소를 관리한다.
 
+## 싱글플레이 소환병 처리
+
+활성 소환병은 남은 적 수에 포함된다. 보스 사망으로 소환병이 철수할 때 ShipBossEnemy는 RetireBossSummon을 호출한다. 목표 시스템은 해당 적을 목록에서 제거하고 사망 이벤트 연결을 해제한 뒤 클리어 조건을 다시 평가한다. 철수는 처치 수를 늘리지 않는다.
+
+소환병이 남은 상태에서 보스를 처치하고 일반 적이 있으면 전투가 계속되는지, 없으면 클리어되는지 확인한다. 같은 소환병을 두 번 해제한 뒤 다시 활성화했을 때 한 번만 집계되는지도 확인한다.
+
+- [SWSinglePlayerObjectiveSubsystem.cpp](../../Source/Enemy/Private/SinglePlayer/SWSinglePlayerObjectiveSubsystem.cpp)
+- [SWSinglePlayerTests.cpp](../../Source/Enemy/Private/Tests/SWSinglePlayerTests.cpp)
+
 ## 확인할 사항
 
 갑판 이탈은 복귀 경로와 보행면부터 점검한다. 재활성화 시 기존 슬롯과 복원된 승무원이 중복되는지도 확인한다.
