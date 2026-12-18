@@ -119,9 +119,9 @@ bool FShipArrivalTest::RunTest(const FString& ClassPath)
 		if (const auto* Point = Cast<AShipBoardingPoint>(Slot->GetChildActor()))
 		{
 			auto* Shape = Point->GetActiveBoardingInteractable();
-			auto* Interaction = Cast<IInteractable>(Shape);
-			if (!TestNotNull(TEXT("Boarding interaction"), Interaction)) return false;
-			Points.Add(Interaction);
+			auto* BoardingInteraction = Cast<IInteractable>(Shape);
+			if (!TestNotNull(TEXT("Boarding interaction"), BoardingInteraction)) return false;
+			Points.Add(BoardingInteraction);
 			const int32 Side = Shape->Bounds.Origin.Y < 0 ? -1 : 1;
 			Sides.Add(Side);
 			TestTrue(TEXT("Same side capsule as the player ship"), Shape->IsA<UCapsuleComponent>()
