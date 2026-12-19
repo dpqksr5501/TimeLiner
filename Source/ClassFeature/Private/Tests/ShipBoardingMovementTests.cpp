@@ -108,6 +108,79 @@ bool FShipArrivalTest::RunTest(const FString& ClassPath)
 		TestEqual(TEXT("Deck retains its structural profile"), Deck->GetCollisionProfileName(), FName(TEXT("ShipDeck")));
 		TestEqual(TEXT("Deck blocks players"), Deck->GetCollisionResponseToChannel(ECC_Pawn), ECR_Block);
 	}
+	// Exercise the actual Blueprint collision through the production Mover, not just a ray against the ramp.
+	int32 RampCount = 0;
+	for (UStaticMeshComponent* Ramp : TInlineComponentArray<UStaticMeshComponent*>(Ship))
+	{
+		if (Ramp->GetFName() != TEXT("Stair_Front") && Ramp->GetFName() != TEXT("Stair_Back")) continue;
+		++RampCount;
+		const FVector Center = Ramp->GetRelativeLocation();
+		const FSWPlayerGaitSpeeds Speeds;
+		struct FWalkCase { float Speed; float Hz; float Roll; };
+		for (const FWalkCase Case : {FWalkCase{Speeds.Walk, 60, 0}, FWalkCase{Speeds.Run, 60, -5}, FWalkCase{Speeds.Sprint, 30, 4}, FWalkCase{Speeds.Sprint, 30, -5}})
+		{
+			Ship->SetActorRotation(FRotator(0, 0, Case.Roll), ETeleportType::TeleportPhysics);
+			const FTransform DeckTransform = Ship->GetActorTransform();
+			const FVector Foot = DeckTransform.TransformPosition(Center - FVector(0, 166, 0));
+			FHitResult Ground;
+			Fixture.World->LineTraceSingleByChannel(Ground, Foot, Foot - FVector(0, 0, 250), ECC_Pawn);
+			if (!TestTrue(TEXT("Stair has a lower approach"), Ground.IsValidBlockingHit())) continue;
+
+			ACharacter* Walker = Fixture.World->SpawnActor<ACharacter>(FVector(-5000, 0, 0), FRotator::ZeroRotator);
+			auto* Capsule = Walker->GetCapsuleComponent();
+			Capsule->SetCapsuleSize(35.f, 90.f);
+			auto* StairMover = NewObject<USWPlayerMoverComponent>(Walker);
+			StairMover->RegisterComponent();
+			StairMover->SetUpdatedComponent(Capsule);
+			Walker->DispatchBeginPlay();
+			const FVector Start = Ground.Location + FVector(0, 0, 92.15);
+			Walker->SetActorLocation(Start, false, nullptr, ETeleportType::TeleportPhysics);
+			auto* Mode = StairMover->FindMode_Mutable<USWMoverWalkingMode>(DefaultModeNames::Walking);
+			FSimulationTickParams Move;
+			Move.MovingComps.SetFrom(StairMover);
+			Move.SimBlackboard = StairMover->GetSimBlackboard_Mutable();
+			Move.TimeStep.StepMs = 1000.f / Case.Hz;
+			if (!TestNotNull(TEXT("Stair walking mode"), Mode)) return false;
+			Move.StartState.SyncState.MovementMode = DefaultModeNames::Walking;
+			auto& Initial = Move.StartState.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
+			Initial.SetTransforms_WorldSpace(Start, FRotator::ZeroRotator, FVector::ZeroVector, FVector::ZeroVector, Ground.GetComponent());
+			FFloorCheckResult Base;
+			Base.SetFromSweep(Ground, 2.15f, true);
+			StairMover->GetSimBlackboard_Mutable()->Set(CommonBlackboard::LastFloorResult, Base);
+			for (int32 Sign : {1, -1})
+			{
+				Move.ProposedMove.LinearVelocity = FVector(0, Sign * Case.Speed, 0);
+				for (int32 Step = 0; Step < 195; ++Step)
+				{
+					Move.TimeStep.BaseSimTimeMs += Move.TimeStep.StepMs;
+					FMoverTickEndData End;
+					End.SyncState = Move.StartState.SyncState;
+					Mode->SimulationTick_Implementation(Move, End);
+					Move.StartState.SyncState = End.SyncState;
+					const FVector Position = DeckTransform.InverseTransformPosition(Walker->GetActorLocation());
+					if (!TestTrue(*FString::Printf(TEXT("Stays grounded on %s speed %.0f step %d at %s"), *Ramp->GetName(), Case.Speed, Step, *Position.ToString()),
+						End.MovementEndState.NextModeName.IsNone())) break;
+					if ((Sign > 0 && Position.Y > Center.Y + 141) || (Sign < 0 && Position.Y < Center.Y - 159)) break;
+				}
+				const FVector EndLocation = DeckTransform.InverseTransformPosition(Walker->GetActorLocation());
+				const bool bArrived = Sign > 0 ? EndLocation.Z > 750 && EndLocation.Y > Center.Y + 140
+					: FMath::Abs(EndLocation.Z - DeckTransform.InverseTransformPosition(Start).Z) < 8 && EndLocation.Y < Center.Y - 158;
+				if (!TestTrue(*FString::Printf(TEXT("Traverse %s sign %d from %s ended %s"), *Ramp->GetName(), Sign, *Start.ToString(), *EndLocation.ToString()), bArrived)) break;
+			}
+			Walker->Destroy();
+		}
+		Ship->SetActorRotation(FRotator::ZeroRotator, ETeleportType::TeleportPhysics);
+	}
+	TestEqual(TEXT("Authored walk ramps"), RampCount, ClassPath.Contains(TEXT("BP_PlayerShip_Kelvin")) ? 2 : 1);
+	// Do not fill the cabin while closing gaps below its floor.
+	for (int32 X : {-500, 800, 1050})
+	{
+		FHitResult Floor;
+		Fixture.World->LineTraceSingleByChannel(Floor, FVector(X, 0, 250), FVector(X, 0, -200), ECC_Pawn);
+		TestTrue(TEXT("Lower cabin has its original floor above the keel"),
+			Floor.IsValidBlockingHit() && Floor.GetActor() == Ship && Floor.Location.Z > 30
+			&& (Floor.GetComponent() == Ship->GetDeckMeshSimple() || Floor.GetComponent() == Ship->GetDeckMeshComplex()));
+	}
 	ABasePlayer* Swimmer = Fixture.SpawnLife().Player;
 	if (!TestNotNull(TEXT("Swimmer"), Swimmer)) return false;
 	Swimmer->DispatchBeginPlay();
@@ -130,20 +203,29 @@ bool FShipArrivalTest::RunTest(const FString& ClassPath)
 			AddInfo(FString::Printf(TEXT("Boarding shape %s center %s extent %s"), *Shape->GetName(),
 				*Shape->Bounds.Origin.ToString(), *Shape->Bounds.BoxExtent.ToString()));
 			TestTrue(TEXT("Ship accepts its boarding child"), Point->IsWithinSeaBoardingReach(Shape, Shape->Bounds.Origin, 130.f));
-			for (int32 Height = -100; Height <= 300; Height += 100)
+			// Include both narrow ends and the waterline heights where sustained
+			// forward swimming previously crossed the centerline in Lvl_CY.
+			for (const FCollisionShape& Capsule : {FCollisionShape::MakeCapsule(35.f, 90.f), FCollisionShape::MakeCapsule(42.f, 96.f)})
 			{
-				const FVector End(Shape->Bounds.Origin.X, 0, Height);
-				const FVector Start = End + FVector(0, FMath::Sign(Shape->Bounds.Origin.Y) * 1500, 0);
-				FHitResult Hull;
-				Fixture.World->SweepSingleByChannel(Hull, Start, End, FQuat::Identity, ECC_Pawn,
-					FCollisionShape::MakeCapsule(42.f, 96.f));
-				TestTrue(TEXT("A player capsule cannot swim through the hull at the boarding point"),
-					Hull.IsValidBlockingHit() && Hull.GetActor() == Ship);
-				Swimmer->SetActorLocation(Hull.Location, false, nullptr, ETeleportType::TeleportPhysics);
-				TArray<FHitResult> Targets;
-				TestTrue(TEXT("The hull contact is within reach of the correct boarding side"),
-					Swimmer->PerformInteractTrace(Targets) && Targets.Num() == 1 && Targets[0].GetActor() == Point);
-				Swimmer->SetActorLocation(FVector(4000, 0, 0), false, nullptr, ETeleportType::TeleportPhysics);
+				for (int32 X : {-950, -820, -550, 100, 720, 850, 1050, 1150})
+				{
+					for (int32 Height = -150; Height <= 300; Height += 50)
+					{
+						const FVector End(X, 0, Height);
+						const FVector Start = End + FVector(0, Side * 1500, 0);
+						FHitResult Hull;
+						Fixture.World->SweepSingleByChannel(Hull, Start, End, FQuat::Identity, ECC_Pawn,
+							Capsule);
+						const FString Sample = FString::Printf(TEXT("X=%d Side=%d Z=%d R=%.0f"), X, Side, Height, Capsule.GetCapsuleRadius());
+						TestTrue(*FString::Printf(TEXT("Swimmer stops outside the hull %s"), *Sample),
+							Hull.IsValidBlockingHit() && Hull.GetActor() == Ship && Hull.Location.Y * Side > 0);
+						Swimmer->SetActorLocation(Hull.Location, false, nullptr, ETeleportType::TeleportPhysics);
+						TArray<FHitResult> Targets;
+						TestTrue(*FString::Printf(TEXT("Correct boarding side at contact %s"), *Sample),
+							Swimmer->PerformInteractTrace(Targets) && Targets.Num() == 1 && Targets[0].GetActor() == Point);
+						Swimmer->SetActorLocation(FVector(4000, 0, 0), false, nullptr, ETeleportType::TeleportPhysics);
+					}
+				}
 			}
 		}
 	}

@@ -361,6 +361,7 @@ void AEnemyShip::BeginPlay()
 	const bool bMeasureInit = HasAuthority() && EnemyShipDiagnostics::InitEnabled();
 	const double Start = bMeasureInit ? FPlatformTime::Seconds() : 0.0;
 	Super::BeginPlay();
+	SWShipBoarding::InstallWaterlineCollision(*this);
 	const double AfterSuper = bMeasureInit ? FPlatformTime::Seconds() : 0.0;
 	double AfterSetup = AfterSuper, AfterArchetype = AfterSuper, DeckSeconds = 0.0, CrewSeconds = 0.0;
 	if (!HasAuthority() && !IsBundlePresentationReady()) OnRep_BundlePoolIdle();

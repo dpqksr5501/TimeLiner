@@ -10,12 +10,18 @@ class UInteractableComponent;
 class UBoxInteractableComponent;
 class UCapsuleInteractableComponent;
 class UShapeComponent;
+class UPrimitiveComponent;
 class USceneComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
 
 namespace SWShipBoarding
 {
+	// Only the authored inclined collision proxies are walkable beyond the normal slope limit.
+	WATERANDSHIP_API void ConfigureStairRamp(UPrimitiveComponent& Part);
+	WATERANDSHIP_API float StairFloorReach(const UPrimitiveComponent* Base, const FVector& PlanarDelta, const FVector& Up);
+	// Shared by the player and enemy variants of the same hull.
+	WATERANDSHIP_API void InstallWaterlineCollision(AShip& Ship);
 	// Both movement backends resolve against the current ship pose at teleport time.
 	constexpr float FloorClearance = 2.15f;
 	WATERANDSHIP_API const AShip* GetArrivalShip(const USceneComponent* Frame);

@@ -327,7 +327,23 @@ void USWMoverWalkingMode::SimulationTick_Implementation(const FSimulationTickPar
 		return;
 	}
 
-	SmoothWalking->SimulationTick_Implementation(Params, Output);
+	// A sprint down a steep ship stair can drop farther than the standard floor sweep in one tick.
+	// Keep the solver's normal collision checks and scope the extra reach to that step only.
+	auto* WalkingMover = GetMoverComponent();
+	const auto* Start = Params.StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
+	auto* Settings = WalkingMover->FindSharedSettings_Mutable<UCommonLegacyMovementSettings>();
+	if (Settings && Start && Start->GetMovementBase())
+	{
+		const FVector UpAxis = WalkingMover->GetUpDirection();
+		const FVector Delta = FVector::VectorPlaneProject(Params.ProposedMove.LinearVelocity, UpAxis) * (Params.TimeStep.StepMs * 0.001f);
+		const float Reach = SWShipBoarding::StairFloorReach(Start->GetMovementBase(), Delta, UpAxis);
+		TGuardValue<float> SweepGuard(Settings->FloorSweepDistance, FMath::Max(Settings->FloorSweepDistance, Reach));
+		SmoothWalking->SimulationTick_Implementation(Params, Output);
+	}
+	else
+	{
+		SmoothWalking->SimulationTick_Implementation(Params, Output);
+	}
 
 	if (!Output.MovementEndState.NextModeName.IsNone() && Output.MovementEndState.NextModeName != DefaultModeNames::Walking)
 	{

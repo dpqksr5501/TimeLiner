@@ -1,6 +1,7 @@
-#include "KelvinShip.h"
+﻿#include "KelvinShip.h"
 
 #include "SWShipWakeEmitterComponent.h"
+#include "ShipBoardingPoint.h"
 #include "PlayerRespawnPointComponent.h"
 #include "Room/SWRoomSnapshotComponent.h"
 
@@ -33,6 +34,7 @@ void AKelvinShip::PostRegisterAllComponents()
 void AKelvinShip::BeginPlay()
 {
  Super::BeginPlay();
+ SWShipBoarding::InstallWaterlineCollision(*this);
  if (HasAuthority() && !ActorHasTag(TEXT("Enemy")))
   if (AMultiGameMode* Mode = GetWorld()->GetAuthGameMode<AMultiGameMode>())
   {

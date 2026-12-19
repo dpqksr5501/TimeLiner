@@ -627,6 +627,7 @@ void AShip::BeginPlay()
 	TInlineComponentArray<UPrimitiveComponent*> ShipParts(this);
 	for (UPrimitiveComponent* Part : ShipParts)
 	{
+		SWShipBoarding::ConfigureStairRamp(*Part);
 		if (Part != BuoyancyRoot && Part->IsAttachedTo(BuoyancyRoot)
 			&& Part->IsPhysicsCollisionEnabled() && Part->GetCollisionObjectType() == ECC_WorldDynamic
 			&& Part->GetCollisionResponseToChannel(ECC_Pawn) == ECR_Block

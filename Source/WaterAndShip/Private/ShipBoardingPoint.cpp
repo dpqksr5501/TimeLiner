@@ -1,6 +1,7 @@
 ﻿#include "ShipBoardingPoint.h"
 
 #include "BaseGameplayTags.h"
+#include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -11,6 +12,69 @@
 #include "BoxInteractableComponent.h"
 #include "CapsuleInteractableComponent.h"
 #include "Ship.h"
+
+namespace
+{
+	const FName StairTag(TEXT("ShipStairRamp"));
+	constexpr float StairLimitDegrees = 73.f; // Steepest proxy is 64 degrees, plus roll.
+}
+
+void SWShipBoarding::ConfigureStairRamp(UPrimitiveComponent& Part)
+{
+	// Older Blueprint variants predate the tag. Avoid changing the whole hull or shared cube asset.
+	if (Part.GetFName() == TEXT("Stair_Front") || Part.GetFName() == TEXT("Stair_Back"))
+	{
+		Part.ComponentTags.AddUnique(StairTag);
+	}
+	if (Part.ComponentHasTag(StairTag))
+	{
+		Part.SetWalkableSlopeOverride(FWalkableSlopeOverride(WalkableSlope_Increase, StairLimitDegrees));
+	}
+}
+
+float SWShipBoarding::StairFloorReach(const UPrimitiveComponent* Base, const FVector& PlanarDelta, const FVector& Up)
+{
+	if (!IsValid(Base) || !Base->ComponentHasTag(StairTag)) return 0.f;
+	const FVector Normal = Base->GetUpVector();
+	const double Vertical = Normal.Dot(Up);
+	if (Vertical < FMath::Cos(FMath::DegreesToRadians(StairLimitDegrees))) return 0.f;
+	// Predict only the drop along the current ramp. Bound the probe even after a long hitch.
+	const double Drop = PlanarDelta.Dot(Normal) / Vertical;
+	return FMath::Clamp(float(Drop) + FloorClearance + 2.f, 0.f, 80.f);
+}
+
+void SWShipBoarding::InstallWaterlineCollision(AShip& Ship)
+{
+	if (!Ship.GetDeckMeshComplex() || !Ship.GetDeckMeshComplex()->GetStaticMesh())
+	{
+		return;
+	}
+
+	// The detailed hull is a thin triangle surface. A rising hull can move past
+	// a swimmer between sweeps. Close the two sides and keel with solid queries,
+	// leaving the lower cabin floor (~39 cm) and both decks open.
+	auto AddPanel = [&Ship](FName Name, FVector Center, FVector HalfSize)
+	{
+		auto* Panel = NewObject<UBoxComponent>(&Ship, Name);
+		Panel->SetupAttachment(Ship.GetRootComponent());
+		Panel->SetRelativeLocation(Center);
+		Panel->InitBoxExtent(HalfSize);
+		Panel->BodyInstance.bAutoWeld = false;
+		Panel->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+		Panel->SetCollisionObjectType(ECC_WorldDynamic);
+		Panel->SetCollisionResponseToAllChannels(ECR_Ignore);
+		Panel->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+		Panel->SetGenerateOverlapEvents(false);
+		Panel->SetCanEverAffectNavigation(false);
+		Panel->CanCharacterStepUpOn = ECB_No;
+		Panel->SetWalkableSlopeOverride(FWalkableSlopeOverride(WalkableSlope_Unwalkable, 0.f));
+		Panel->RegisterComponent();
+	};
+	const FVector SideExtent(1200, 35, 230);
+	AddPanel(TEXT("PortWaterline"), FVector(100, -380, 65), SideExtent);
+	AddPanel(TEXT("StarboardWaterline"), FVector(100, 380, 65), SideExtent);
+	AddPanel(TEXT("KeelWaterline"), FVector(100, 0, -75), FVector(1200, 350, 90));
+}
 
 const AShip* SWShipBoarding::GetArrivalShip(const USceneComponent* Frame)
 {
