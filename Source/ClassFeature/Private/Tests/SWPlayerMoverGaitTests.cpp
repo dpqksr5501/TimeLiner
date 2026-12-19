@@ -3,9 +3,53 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Animation/AnimSequence.h"
 #include "Animation/SWGroundLocomotionLibrary.h"
+#include "Components/BoxComponent.h"
 #include "Misc/AutomationTest.h"
+#include "Movement/SWMoverWalkingMode.h"
+#include "MoveLibrary/FloorQueryUtils.h"
 #include "Serialization/BitReader.h"
 #include "Serialization/BitWriter.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSWDeckLiftVerificationTest, "ArtisticSW.Player.Mover.DeckLiftVerification",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSWDeckLiftVerificationTest::RunTest(const FString& Parameters)
+{
+	FFloorCheckResult Floor;
+	Floor.bBlockingHit = Floor.bWalkableFloor = true;
+	Floor.HitResult.Component = NewObject<UBoxComponent>();
+	FHitResult Center;
+	auto Verify = [&](float SweepDepth)
+	{
+		return SWPlayerLocomotion::VerifiedDeckLiftDepth(Floor, SweepDepth, 92.f, Center,
+			FVector::ZeroVector, FVector::UpVector, 0.71f);
+	};
+	TestEqual(TEXT("Sweep retains its depth without a center hit"), Verify(6.f), 6.f);
+	TestEqual(TEXT("Sweep at clearance limit"), Verify(2.4f), 0.f);
+	TestEqual(TEXT("Sweep at half height"), Verify(92.f), 0.f);
+	Floor.bLineTrace = true;
+	TestEqual(TEXT("Missing center hit"), Verify(82.295f), 0.f);
+	Center.Component = Floor.HitResult.Component;
+	Center.bBlockingHit = true;
+	Center.ImpactNormal = FVector::UpVector;
+	Center.ImpactPoint = FVector(0., 0., -2.476);
+	TestEqual(TEXT("A2 fallback with clearance"), Verify(82.295f), 0.f);
+	Center.ImpactPoint.Z = 2.4;
+	TestEqual(TEXT("Center at clearance limit"), Verify(82.295f), 0.f);
+	Center.ImpactPoint.Z = 92.;
+	TestEqual(TEXT("Center at half height"), Verify(82.295f), 0.f);
+	Center.ImpactPoint.Z = 6.;
+	TestEqual(TEXT("Fallback uses measured penetration"), Verify(82.295f), 6.f);
+	Center.bStartPenetrating = true;
+	TestEqual(TEXT("Ray starts inside geometry"), Verify(82.295f), 0.f);
+	Center.bStartPenetrating = false;
+	Center.ImpactNormal = FVector::ForwardVector;
+	TestEqual(TEXT("Unwalkable surface"), Verify(82.295f), 0.f);
+	Center.ImpactNormal = FVector::UpVector;
+	Center.Component = NewObject<UBoxComponent>();
+	TestEqual(TEXT("Different component"), Verify(82.295f), 0.f);
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSWPlayerMoverGaitTest, "ArtisticSW.Mover.Locomotion.Gait",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

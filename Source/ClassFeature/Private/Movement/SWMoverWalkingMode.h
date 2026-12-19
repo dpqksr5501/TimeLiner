@@ -7,6 +7,13 @@
 #include "SWMoverWalkingMode.generated.h"
 
 class UFallingMode;
+struct FFloorCheckResult;
+
+namespace SWPlayerLocomotion
+{
+	float VerifiedDeckLiftDepth(const FFloorCheckResult& Floor, float SweepDepth, float HalfHeight,
+		const FHitResult& Center, const FVector& Bottom, const FVector& Up, float MaxWalkSlopeCosine);
+}
 
 USTRUCT()
 struct FSWMoverGaitState : public FMoverDataStructBase
@@ -112,6 +119,9 @@ protected:
 	virtual void BeginPlay() override;
 
 private:
+	UFUNCTION()
+	void ProbeRollback(const FMoverTimeStep& CurrentTimeStep, const FMoverTimeStep& ExpungedTimeStep);
+
 	UFUNCTION()
 	void RefreshBasedFrame(const FTransform& TransformDelta, const FMoverTimeStep& TimeStep);
 };

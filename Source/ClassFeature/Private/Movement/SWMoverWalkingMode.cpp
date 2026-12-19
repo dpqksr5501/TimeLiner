@@ -6,8 +6,10 @@
 #include "DefaultMovementSet/Modes/FallingMode.h"
 #include "DefaultMovementSet/Settings/CommonLegacyMovementSettings.h"
 #include "Engine/World.h"
+#include "Movement/SWDeckMoverProbe.h"
 #include "Movement/SWMoverSwimmingMode.h"
 #include "MoverDataModelTypes.h"
+#include "MoverSimulationTypes.h"
 #include "MoveLibrary/FloorQueryUtils.h"
 #include "MoveLibrary/MoverBlackboard.h"
 #include "MoveLibrary/MovementUtils.h"
@@ -15,6 +17,15 @@
 
 namespace
 {
+// Mirror UE::FloorQueryUtility distances, which are not MOVER_API exported in UE 5.8.
+constexpr float SWMinFloorDist = 1.9f;
+constexpr float SWMaxFloorDist = 2.4f;
+
+bool IsDeckLiftCandidate(float Depth, float HalfHeight)
+{
+	return Depth > SWMaxFloorDist && Depth < HalfHeight;
+}
+
 ESWPlayerGait ResolveMoverGait(const UMoverComponent* Mover, const FMoverDataCollection& Inputs)
 {
 	const ESWPlayerGait Gait = SWPlayerLocomotion::ResolveGait(Inputs);
@@ -131,11 +142,30 @@ USWPlayerMoverComponent::USWPlayerMoverComponent()
 void USWPlayerMoverComponent::BeginPlay()
 {
 	Super::BeginPlay();
+	if (SWDeckMover::Enabled())
+	{
+		OnPostSimulationRollback.AddUniqueDynamic(this, &ThisClass::ProbeRollback);
+	}
 	OnBasedMovementApplied.AddUniqueDynamic(this, &ThisClass::RefreshBasedFrame);
 }
 
-void USWPlayerMoverComponent::RefreshBasedFrame(const FTransform&, const FMoverTimeStep&)
+void USWPlayerMoverComponent::ProbeRollback(const FMoverTimeStep& CurrentTimeStep, const FMoverTimeStep& ExpungedTimeStep)
 {
+	// UE restores the capsule before this delegate. Compare with the last recorded sample for this player.
+	if (SWDeckMover::Enabled())
+	{
+		SWDeckMover::Snapshot(*this, TEXT("Rollback"), CurrentTimeStep, GetSyncState(), nullptr,
+			FString::Printf(TEXT("ExpungedFrame=%d ExpungedTimeMs=%.3f"), ExpungedTimeStep.ServerFrame, ExpungedTimeStep.BaseSimTimeMs));
+	}
+}
+
+void USWPlayerMoverComponent::RefreshBasedFrame(const FTransform& TransformDelta, const FMoverTimeStep& TimeStep)
+{
+	if (SWDeckMover::Enabled())
+	{
+		SWDeckMover::Snapshot(*this, TEXT("RefreshBefore"), TimeStep, GetSyncState(), nullptr,
+			FString::Printf(TEXT("BaseDelta=(%s)"), *TransformDelta.GetTranslation().ToString()));
+	}
 	const auto* Previous = GetSyncState().SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 	const USceneComponent* Capsule = GetUpdatedComponent();
 	if (!Previous || !Previous->GetMovementBase() || !Capsule)
@@ -168,6 +198,11 @@ void USWPlayerMoverComponent::RefreshBasedFrame(const FTransform&, const FMoverT
 	}
 	const FMoverAuxStateContext AuxState = CachedLastAuxState;
 	UpdateCachedFrameState(&Frame, &AuxState);
+	if (SWDeckMover::Enabled())
+	{
+		SWDeckMover::Snapshot(*this, TEXT("RefreshAfter"), TimeStep, GetSyncState(), nullptr,
+			FString::Printf(TEXT("SyncDelta=(%s)"), *DeltaLocation.ToString()));
+	}
 }
 
 FSWMoverGaitState USWPlayerMoverComponent::GetGroundGaitState() const
@@ -187,6 +222,18 @@ void USWPlayerMoverComponent::OnPostSimulate(const FMoverTimeStep& TimeStep, con
 	if (EndData.SyncState.MovementMode == DefaultModeNames::Walking && Move && !Move->GetMoveInput_WorldSpace().IsNearlyZero())
 	{
 		GaitState.LastGroundMoveGait = GaitState.Gait;
+	}
+	if (SWDeckMover::Enabled())
+	{
+		// UE 5.8 UKinematicActorSimulation sets the flag on a private copy. Mirror its test
+		// before Super advances the component's newest simulation timestamp.
+		FMoverTimeStep ProbeStep = TimeStep;
+		ProbeStep.bIsResimulating |= TimeStep.BaseSimTimeMs <= CachedNewestSimTickTimeStep.BaseSimTimeMs;
+		const auto* Start = StartData.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
+		const auto* End = EndData.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
+		SWDeckMover::Snapshot(*this, TEXT("PostSim"), ProbeStep, EndData.SyncState, &StartData.InputCmd,
+			Start && End ? FString::Printf(TEXT("Start=(%s) SimDelta=(%s)"), *Start->GetLocation_WorldSpace().ToString(),
+				*(End->GetLocation_WorldSpace() - Start->GetLocation_WorldSpace()).ToString()) : FString());
 	}
 	Super::OnPostSimulate(TimeStep, StartData, EndData);
 }
@@ -327,24 +374,73 @@ void USWMoverWalkingMode::SimulationTick_Implementation(const FSimulationTickPar
 		return;
 	}
 
-	// Mirror UE::FloorQueryUtility::MIN_FLOOR_DIST (1.9f) / MAX_FLOOR_DIST (2.4f), which are not MOVER_API exported in UE 5.8.
-	constexpr float SWMinFloorDist = 1.9f;
-	constexpr float SWMaxFloorDist = 2.4f;
-
 	const FVector Up = Mover->GetUpDirection();
 	const FVector CapsuleLoc = Capsule->GetComponentLocation();
+	if (SWDeckMover::Enabled() && CommonLegacySettings)
+	{
+		static const bool bSampleFloor = FParse::Param(FCommandLine::Get(), TEXT("SWDeckFloorSamples"));
+		if (bSampleFloor)
+		{
+			SWDeckMover::SampleFloor(Params, *CommonLegacySettings, *Floor.HitResult.GetComponent(), *Capsule, Up);
+		}
+	}
 	const float HalfHeight = Capsule->GetScaledCapsuleHalfHeight();
 	const float Radius = Capsule->GetScaledCapsuleRadius();
 	const float CapsuleBottomUp = CapsuleLoc.Dot(Up) - HalfHeight;
 	const float FloorImpactUp = Floor.HitResult.ImpactPoint.Dot(Up);
 	const float Penetration = FloorImpactUp - CapsuleBottomUp;
-	if (Penetration <= SWMaxFloorDist || Penetration >= HalfHeight)
+	FString LiftDetail;
+	auto ProbeLift = [&](const TCHAR* Event)
 	{
+		if (SWDeckMover::Enabled())
+		{
+			SWDeckMover::Snapshot(*Mover, Event, Params.TimeStep, Output.SyncState, nullptr,
+				FString::Printf(TEXT("Floor=%s Penetration=%.3f LiftDelta=(%s)%s"), *GetPathNameSafe(Floor.HitResult.GetComponent()),
+					Penetration, *(Capsule->GetComponentLocation() - CapsuleLoc).ToString(), *LiftDetail));
+		}
+	};
+	if (!IsDeckLiftCandidate(Penetration, HalfHeight))
+	{
+		ProbeLift(TEXT("LiftSkipped"));
+		return;
+	}
+
+	const FVector Bottom = CapsuleLoc - Up * HalfHeight;
+	FHitResult Center;
+	if (Floor.bLineTrace && CommonLegacySettings)
+	{
+		FCollisionQueryParams Query(SCENE_QUERY_STAT(SWMoverDeckLiftCenter), false, Capsule->GetOwner());
+		FCollisionResponseParams Response;
+		UMovementUtils::InitCollisionParams(Capsule, Query, Response);
+		Capsule->GetWorld()->LineTraceSingleByChannel(Center, CapsuleLoc, Bottom - Up * 15.f,
+			Capsule->GetCollisionObjectType(), Query, Response);
+	}
+	const float VerifiedDepth = SWPlayerLocomotion::VerifiedDeckLiftDepth(Floor, Penetration, HalfHeight,
+		Center, Bottom, Up, CommonLegacySettings ? CommonLegacySettings->MaxWalkSlopeCosine : 1.f);
+	if (SWDeckMover::Enabled())
+	{
+		const FHitResult& Hit = Floor.HitResult;
+		UPrimitiveComponent* Surface = Hit.GetComponent();
+		const bool bCenterHit = Center.bBlockingHit;
+		const bool bOverlap = Surface && Surface->OverlapComponent(CapsuleLoc, Capsule->GetComponentQuat(),
+			FCollisionShape::MakeCapsule(Radius, HalfHeight));
+		// Positive CenterHeight means the center ray hit above the capsule bottom. Ignore it on misses.
+		LiftDetail = FString::Printf(TEXT(" ImpactPoint=(%s) ImpactNormal=(%s) Location=(%s) bStartPenetrating=%d PenetrationDepth=%.3f")
+			TEXT(" FloorDist=%.3f LineDist=%.3f bLineTrace=%d Radius=%.3f HalfHeight=%.3f CapsuleOverlap=%d")
+			TEXT(" CenterHit=%d CenterHeight=%.3f CenterNormal=(%s) CenterStartPenetrating=%d VerifiedPen=%.3f"),
+			*Hit.ImpactPoint.ToString(), *Hit.ImpactNormal.ToString(), *Hit.Location.ToString(), int32(Hit.bStartPenetrating),
+			Hit.PenetrationDepth, Floor.FloorDist, Floor.LineDist, int32(Floor.bLineTrace), Radius, HalfHeight, int32(bOverlap),
+			int32(bCenterHit), bCenterHit ? (Center.ImpactPoint - Bottom).Dot(Up) : 0.0,
+			*Center.ImpactNormal.ToString(), int32(Center.bStartPenetrating), VerifiedDepth);
+	}
+	if (VerifiedDepth <= 0.f)
+	{
+		ProbeLift(TEXT("LiftRejected"));
 		return;
 	}
 
 	constexpr float DesiredClearance = (SWMinFloorDist + SWMaxFloorDist) * 0.5f;
-	const FVector LiftedLoc = CapsuleLoc + Up * (Penetration + DesiredClearance);
+	const FVector LiftedLoc = CapsuleLoc + Up * (VerifiedDepth + DesiredClearance);
 	const float ProbeRadius = FMath::Max(1.0f, Radius * 0.85f);
 	const float HeadReach = FMath::Max(0.0f, HalfHeight - Radius);
 	FCollisionQueryParams CeilingParams(SCENE_QUERY_STAT(SWMoverDeckLiftClearance), false, Capsule->GetOwner());
@@ -356,6 +452,7 @@ void USWMoverWalkingMode::SimulationTick_Implementation(const FSimulationTickPar
 		Capsule->GetCollisionObjectType(), FCollisionShape::MakeSphere(ProbeRadius), CeilingParams, CeilingResponse);
 	if (bCeilingBlocked)
 	{
+		ProbeLift(TEXT("LiftBlocked"));
 		return;
 	}
 
@@ -364,10 +461,14 @@ void USWMoverWalkingMode::SimulationTick_Implementation(const FSimulationTickPar
 		OutputSync->GetVelocity_WorldSpace(), OutputSync->GetAngularVelocityDegrees_WorldSpace(),
 		OutputSync->GetMovementBase(), OutputSync->GetMovementBaseBoneName());
 	Capsule->ComponentVelocity = OutputSync->GetVelocity_WorldSpace();
+	ProbeLift(TEXT("LiftApplied"));
 
 	Floor.FloorDist = DesiredClearance;
 	Floor.LineDist = DesiredClearance;
-	Floor.bLineTrace = false;
+	if (Floor.bLineTrace)
+	{
+		Floor.HitResult = Center;
+	}
 	Floor.HitResult.bStartPenetrating = false;
 	Blackboard->Set(CommonBlackboard::LastFloorResult, Floor);
 
@@ -377,6 +478,27 @@ void USWMoverWalkingMode::SimulationTick_Implementation(const FSimulationTickPar
 		BaseInfo.SetFromFloorResult(Floor, LiftedLoc, Up);
 		Blackboard->Set(CommonBlackboard::LastFoundDynamicMovementBase, BaseInfo);
 	}
+}
+
+float SWPlayerLocomotion::VerifiedDeckLiftDepth(const FFloorCheckResult& Floor, float SweepDepth, float HalfHeight,
+	const FHitResult& Center, const FVector& Bottom, const FVector& Up, float MaxWalkSlopeCosine)
+{
+	if (!Floor.IsWalkableFloor() || !IsDeckLiftCandidate(SweepDepth, HalfHeight))
+	{
+		return 0.f;
+	}
+	if (!Floor.bLineTrace)
+	{
+		return SweepDepth;
+	}
+	// SetFromLineTrace retains the old sweep impact point even when the walkable hit came from a ray.
+	if (!Center.GetComponent() || Center.GetComponent() != Floor.HitResult.GetComponent()
+		|| !UFloorQueryUtils::IsHitSurfaceWalkable(Center, Up, MaxWalkSlopeCosine))
+	{
+		return 0.f;
+	}
+	const float Depth = (Center.ImpactPoint - Bottom).Dot(Up);
+	return IsDeckLiftCandidate(Depth, HalfHeight) ? Depth : 0.f;
 }
 
 void USWMoverWalkingMode::GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState,

@@ -17,6 +17,7 @@
 #include "MoveLibrary/FloorQueryUtils.h"
 #include "MoveLibrary/MoverBlackboard.h"
 #include "Movement/SWMoverWalkingMode.h"
+#include "Movement/SWDeckMoverProbe.h"
 #include "Movement/SWMoverSwimmingMode.h"
 #include "Movement/SWMoverMontageRootMove.h"
 #include "Movement/SWPlayerLocomotion.h"
@@ -314,11 +315,21 @@ void ABasePlayer::ProduceInput_Implementation(int32 SimTimeMs, FMoverInputCmdCon
 		InputCmd.InputCollection.FindOrAddMutableDataByType<FCharacterDefaultInputs>()
 			.OrientationIntent = RollFacing.Vector();
 	}
+	if (SWDeckMover::Enabled() && LocomotionMover)
+	{
+		SWDeckMover::Snapshot(*LocomotionMover, TEXT("ProduceInput"), LocomotionMover->GetLastTimeStep(),
+			LocomotionMover->GetSyncState(), &InputCmd, FString::Printf(TEXT("InputTimeMs=%d Control=%d"), SimTimeMs, int32(bHasControl)));
+	}
 	bMoverJumpPressed = false;
 }
 
 void ABasePlayer::OnLocomotionMoverFinalized(const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState)
 {
+	if (SWDeckMover::Enabled() && LocomotionMover)
+	{
+		SWDeckMover::Snapshot(*LocomotionMover, TEXT("Finalize"), LocomotionMover->GetLastTimeStep(), SyncState,
+			&LocomotionMover->GetLastInputCmd());
+	}
 	auto* LegacyMovement = Cast<USWCharacterMovementComponent>(GetCharacterMovement());
 	const auto* State = SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 	if (!LegacyMovement || !State)
