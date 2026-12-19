@@ -7,6 +7,7 @@
 #include "DefaultMovementSet/Settings/CommonLegacyMovementSettings.h"
 #include "Engine/World.h"
 #include "Movement/SWDeckMoverProbe.h"
+#include "Movement/SWMoverMontageRootMove.h"
 #include "Movement/SWMoverSwimmingMode.h"
 #include "MoverDataModelTypes.h"
 #include "MoverSimulationTypes.h"
@@ -24,6 +25,25 @@ constexpr float SWMaxFloorDist = 2.4f;
 bool IsDeckLiftCandidate(float Depth, float HalfHeight)
 {
 	return Depth > SWMaxFloorDist && Depth < HalfHeight;
+}
+
+// UE 5.8 keeps FSmoothWalkingState private. Read only its reflected vectors for diagnostics.
+FString ReadWalkingSpringXY(const FMoverDataCollection& Collection)
+{
+	const auto* Type = FindObjectSafe<UScriptStruct>(nullptr, TEXT("/Script/Mover.SmoothWalkingState"));
+	const auto* Spring = Type ? Collection.FindDataByType(Type) : nullptr;
+	if (!Spring)
+	{
+		return Type ? TEXT("Absent") : TEXT("UnknownType");
+	}
+	auto SizeXY = [Type, Spring](FName Name)
+	{
+		const auto* Field = FindFProperty<FStructProperty>(Type, Name);
+		return Field && Field->Struct == TBaseStructure<FVector>::Get()
+			? Field->ContainerPtrToValuePtr<FVector>(Spring)->Size2D() : -1.0;
+	};
+	return FString::Printf(TEXT("(V=%.2f,A=%.2f,I=%.2f)"), SizeXY(TEXT("SpringVelocity")),
+		SizeXY(TEXT("SpringAcceleration")), SizeXY(TEXT("IntermediateVelocity")));
 }
 
 ESWPlayerGait ResolveMoverGait(const UMoverComponent* Mover, const FMoverDataCollection& Inputs)
@@ -96,15 +116,42 @@ void USWMoverMountedMode::SimulationTick_Implementation(const FSimulationTickPar
 	GetMoverComponent()->GetSimBlackboard_Mutable()->Set(CommonBlackboard::LastFoundDynamicMovementBase, BaseInfo);
 }
 
+uint8 FSWMoverGaitState::NextPushDecaySteps(const FMoverSyncState& Start, const FMoverSyncState& End, bool bIdle)
+{
+	if (!bIdle || Start.MovementMode != DefaultModeNames::Walking || End.MovementMode != DefaultModeNames::Walking
+		|| End.LayeredMoves.HasAnyMoves())
+	{
+		return 0;
+	}
+	const auto* Previous = Start.SyncStateCollection.FindDataByType<FSWMoverGaitState>();
+	const bool bFinishedPush = Start.LayeredMoves.FindActiveMove<FSWMoverHitReactionPush>() != nullptr;
+	if (bFinishedPush ? Start.LayeredMoves.GetActiveMoves().Num() != 1
+		: (!Previous || !Previous->PushDecaySteps || Start.LayeredMoves.HasAnyMoves()))
+	{
+		return 0;
+	}
+	const auto* A = Start.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
+	const auto* B = End.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
+	if (!A || !B || !A->GetMovementBase() || A->GetMovementBase() != B->GetMovementBase()
+		|| A->GetMovementBaseBoneName() != B->GetMovementBaseBoneName())
+	{
+		return 0;
+	}
+	// Each idle step consumes one count after generating its move, including step +10.
+	return bFinishedPush ? MaxPushDecaySteps : Previous->PushDecaySteps - 1;
+}
+
 bool FSWMoverGaitState::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
 {
-	uint8 State = uint8(Gait) | (uint8(LastGroundMoveGait) << 2);
-	Ar.SerializeBits(&State, 4);
-	bOutSuccess = !Ar.IsError() && (State & 3) <= uint8(ESWPlayerGait::Sprint) && (State >> 2) <= uint8(ESWPlayerGait::Sprint);
+	uint8 State = uint8(Gait) | (uint8(LastGroundMoveGait) << 2) | (PushDecaySteps << 4);
+	Ar.SerializeBits(&State, 8);
+	bOutSuccess = !Ar.IsError() && (State & 3) <= uint8(ESWPlayerGait::Sprint)
+		&& ((State >> 2) & 3) <= uint8(ESWPlayerGait::Sprint) && (State >> 4) <= MaxPushDecaySteps;
 	if (Ar.IsLoading() && bOutSuccess)
 	{
 		Gait = ESWPlayerGait(State & 3);
-		LastGroundMoveGait = ESWPlayerGait(State >> 2);
+		LastGroundMoveGait = ESWPlayerGait((State >> 2) & 3);
+		PushDecaySteps = State >> 4;
 	}
 	return bOutSuccess;
 }
@@ -112,7 +159,8 @@ bool FSWMoverGaitState::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutS
 bool FSWMoverGaitState::ShouldReconcile(const FMoverDataStructBase& AuthorityState) const
 {
 	const auto& Authority = static_cast<const FSWMoverGaitState&>(AuthorityState);
-	return Gait != Authority.Gait || LastGroundMoveGait != Authority.LastGroundMoveGait;
+	return Gait != Authority.Gait || LastGroundMoveGait != Authority.LastGroundMoveGait
+		|| PushDecaySteps != Authority.PushDecaySteps;
 }
 
 void FSWMoverGaitState::Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct)
@@ -219,6 +267,8 @@ void USWPlayerMoverComponent::OnPostSimulate(const FMoverTimeStep& TimeStep, con
 	auto& GaitState = EndData.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FSWMoverGaitState>();
 	GaitState.Gait = ResolveMoverGait(this, Inputs);
 	const auto* Move = Inputs.FindDataByType<FCharacterDefaultInputs>();
+	GaitState.PushDecaySteps = FSWMoverGaitState::NextPushDecaySteps(StartData.SyncState, EndData.SyncState,
+		Move && Move->GetMoveInput_WorldSpace().IsNearlyZero());
 	if (EndData.SyncState.MovementMode == DefaultModeNames::Walking && Move && !Move->GetMoveInput_WorldSpace().IsNearlyZero())
 	{
 		GaitState.LastGroundMoveGait = GaitState.Gait;
@@ -501,6 +551,32 @@ float SWPlayerLocomotion::VerifiedDeckLiftDepth(const FFloorCheckResult& Floor, 
 	return IsDeckLiftCandidate(Depth, HalfHeight) ? Depth : 0.f;
 }
 
+bool SWPlayerLocomotion::ShouldRestorePushWalking(const FMoverTimeStep& Step, const FMoverSyncState& Sync,
+	bool bHasTravelIntent, bool bFoundDidGenerateMove)
+{
+	if (!Step.bIsResimulating || !Step.bIsFirstResimFrame || bFoundDidGenerateMove || bHasTravelIntent
+		|| Sync.MovementMode != DefaultModeNames::Walking
+		|| Sync.LayeredMoves.FindActiveMove<FLayeredMove_AnimRootMotion>())
+	{
+		return false;
+	}
+
+	if (!Sync.LayeredMoves.FindActiveMove<FSWMoverHitReactionPush>())
+	{
+		const auto* History = Sync.SyncStateCollection.FindDataByType<FSWMoverGaitState>();
+		const auto* State = Sync.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
+		if (!History || !History->PushDecaySteps || Sync.LayeredMoves.HasAnyMoves() || !State || !State->GetMovementBase())
+		{
+			return false;
+		}
+	}
+	static const FName SpringName(TEXT("SmoothWalkingState"));
+	return Sync.SyncStateCollection.GetDataArray().ContainsByPredicate([](const TSharedPtr<FMoverDataStructBase>& Data)
+	{
+		return Data && Data->GetScriptStruct()->GetFName() == SpringName;
+	});
+}
+
 void USWMoverWalkingMode::GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState,
 	const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
 {
@@ -552,5 +628,31 @@ void USWMoverWalkingMode::GenerateMove_Implementation(const FMoverSimContext& Si
 	const TGuardValue<float> TurningGuard(*TurningProperty->ContainerPtrToValuePtr<float>(Solver),
 		FMath::GetMappedRangeValueClamped(RunToSprint, FVector2D(8.0, 4.0), Speed));
 	const TGuardValue<float> FacingGuard(*FacingProperty->ContainerPtrToValuePtr<float>(Solver), FacingTime);
+	const bool bProbe = SWDeckMover::Enabled();
+	static const FName DidGenerateKey(TEXT("DidGenerateMove"));
+	bool bDidGenerate = false;
+	const bool bFound = (bProbe || (TimeStep.bIsResimulating && TimeStep.bIsFirstResimFrame))
+		&& SimContext.Blackboard.TryGet(DidGenerateKey, bDidGenerate);
+	const auto& Sync = StartState.SyncState;
+	const FString Before = bProbe ? ReadWalkingSpringXY(Sync.SyncStateCollection) : FString();
+	// Rollback can drop the one-frame marker while restoring the walking spring. Without it
+	// SmoothWalking seeds the spring from the push's override velocity on the first replay.
+	const bool bRestored = SWPlayerLocomotion::ShouldRestorePushWalking(TimeStep, Sync, bHasTravelIntent, bFound)
+		&& SimContext.Blackboard.TrySet(DidGenerateKey, true);
 	Solver->GenerateMove_Implementation(SimContext, StartState, TimeStep, OutProposedMove);
+	if (bProbe)
+	{
+		const FString After = ReadWalkingSpringXY(Sync.SyncStateCollection);
+		const auto* Player = Mover->GetOwner();
+		const auto* Role = Player->HasAuthority() ? TEXT("Authority")
+			: Player->GetLocalRole() == ROLE_AutonomousProxy ? TEXT("Owner") : TEXT("Observer");
+		const auto* History = Sync.SyncStateCollection.FindDataByType<FSWMoverGaitState>();
+		UE_LOG(LogTemp, Log, TEXT("[SWDeckMover] Event=WalkingSpring ServerFrame=%d Resim=%d Role=%s Player=%s HitPush=%d PushDecaySteps=%d ")
+			TEXT("FirstResim=%d Restored=%d Found=%d DidGenerateMove=%d StartXY=%.2f ProposedXY=%.2f BeforeXY=%s AfterXY=%s"),
+			TimeStep.ServerFrame, int32(TimeStep.bIsResimulating), Role, *Player->GetName(),
+			int32(Sync.LayeredMoves.FindActiveMove<FSWMoverHitReactionPush>() != nullptr),
+			History ? int32(History->PushDecaySteps) : 0,
+			int32(TimeStep.bIsFirstResimFrame), int32(bRestored), int32(bFound), int32(bDidGenerate),
+			Speed, OutProposedMove.LinearVelocity.Size2D(), *Before, *After);
+	}
 }

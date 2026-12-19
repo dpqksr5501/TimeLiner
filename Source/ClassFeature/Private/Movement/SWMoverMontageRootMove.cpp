@@ -45,6 +45,27 @@ UScriptStruct* FSWMoverMontageRootMove::GetScriptStruct() const
 	return StaticStruct();
 }
 
+FSWMoverHitReactionPush::FSWMoverHitReactionPush()
+{
+	ApplyFinishVelocityClamp();
+}
+
+void FSWMoverHitReactionPush::ApplyFinishVelocityClamp()
+{
+	FinishVelocitySettings.FinishVelocityMode = ELayeredMoveFinishVelocityMode::ClampVelocity;
+	FinishVelocitySettings.ClampVelocity = 120.f;
+}
+
+void FSWMoverHitReactionPush::NetSerialize(FArchive& Ar)
+{
+	Super::NetSerialize(Ar);
+	// UE 5.8.3 omits finish settings on save. Reused moves also need the hit reaction clamp.
+	if (Ar.IsLoading() && !Ar.IsError())
+	{
+		ApplyFinishVelocityClamp();
+	}
+}
+
 bool FSWMoverHitReactionPush::GenerateMove_Async(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep,
 	UMoverBlackboard* Blackboard, FProposedMove& Proposed)
 {

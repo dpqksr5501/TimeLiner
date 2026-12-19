@@ -13,6 +13,9 @@ namespace SWPlayerLocomotion
 {
 	float VerifiedDeckLiftDepth(const FFloorCheckResult& Floor, float SweepDepth, float HalfHeight,
 		const FHitResult& Center, const FVector& Bottom, const FVector& Up, float MaxWalkSlopeCosine);
+
+	bool ShouldRestorePushWalking(const FMoverTimeStep& Step, const FMoverSyncState& Sync,
+		bool bHasTravelIntent, bool bFoundDidGenerateMove);
 }
 
 USTRUCT()
@@ -22,6 +25,10 @@ struct FSWMoverGaitState : public FMoverDataStructBase
 
 	ESWPlayerGait Gait = ESWPlayerGait::Run;
 	ESWPlayerGait LastGroundMoveGait = ESWPlayerGait::Run;
+	static constexpr uint8 MaxPushDecaySteps = 10;
+	uint8 PushDecaySteps = 0;
+
+	static uint8 NextPushDecaySteps(const FMoverSyncState& Start, const FMoverSyncState& End, bool bIdle);
 
 	virtual FMoverDataStructBase* Clone() const override { return new FSWMoverGaitState(*this); }
 	virtual UScriptStruct* GetScriptStruct() const override { return StaticStruct(); }

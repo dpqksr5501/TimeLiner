@@ -31,11 +31,16 @@ struct FSWMoverHitReactionPush : public FLayeredMove_LinearVelocity
 {
 	GENERATED_BODY()
 
+	FSWMoverHitReactionPush();
+	virtual void NetSerialize(FArchive& Ar) override;
 	virtual bool GenerateMove_Async(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep,
 		UMoverBlackboard* Blackboard, FProposedMove& Proposed) override;
 	virtual bool HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) const override;
 	virtual FLayeredMoveBase* Clone() const override { return new FSWMoverHitReactionPush(*this); }
 	virtual UScriptStruct* GetScriptStruct() const override { return StaticStruct(); }
+
+private:
+	void ApplyFinishVelocityClamp();
 };
 
 template<>

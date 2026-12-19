@@ -106,8 +106,6 @@ void UGA_PlayerHitReaction::StartFallbackRootMotion(
 			Push->Velocity = WorldDirection * FallbackRootMotionStrength;
 			Push->DurationMs = FallbackRootMotionDuration * 1000.f;
 			Push->MixMode = EMoveMixMode::OverrideVelocity;
-			Push->FinishVelocitySettings.ClampVelocity = 120.f;
-			Push->FinishVelocitySettings.FinishVelocityMode = ELayeredMoveFinishVelocityMode::ClampVelocity;
 			Mover->QueueLayeredMove(Push);
 			return;
 		}

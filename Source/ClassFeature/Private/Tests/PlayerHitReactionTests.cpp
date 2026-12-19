@@ -5,8 +5,17 @@
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimInstance.h"
 #include "BasePlayer.h"
+#include "Components/BoxComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GAS/Ability/GA_PlayerHitReaction.h"
+#include "Movement/SWMoverMontageRootMove.h"
+#include "Movement/SWMoverWalkingMode.h"
+#include "MoverSimulationTypes.h"
+#include "Serialization/BitReader.h"
+#include "Serialization/BitWriter.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
+#include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "SWCharacterMovementComponent.h"
 #include "UObject/UnrealType.h"
 
@@ -115,6 +124,150 @@ bool FPlayerHitReactionConfigurationTest::RunTest(const FString& Parameters)
 		}
 	}
 
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FPlayerHitReactionPushNetSerializeTest,
+	"ArtisticSW.GAS.HitReaction.PushNetSerialize",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FPlayerHitReactionPushNetSerializeTest::RunTest(const FString& Parameters)
+{
+	FSWMoverHitReactionPush Sender;
+	Sender.Velocity = FVector(270.f, -360.f, 0.f);
+	Sender.DurationMs = 220.f;
+	Sender.MixMode = EMoveMixMode::OverrideVelocity;
+
+	const auto CheckFinishVelocity = [this](const FString& Label, const FSWMoverHitReactionPush& Push)
+	{
+		TestEqual(Label + TEXT(" finish mode"), Push.FinishVelocitySettings.FinishVelocityMode,
+			ELayeredMoveFinishVelocityMode::ClampVelocity);
+		TestEqual(Label + TEXT(" speed limit"), Push.FinishVelocitySettings.ClampVelocity, 120.f);
+	};
+	CheckFinishVelocity(TEXT("Sender before save"), Sender);
+
+	// LinearVelocity serializes the MagnitudeOverTime object reference even when null.
+	TArray<uint8> Bytes;
+	{
+		FMemoryWriter Writer(Bytes);
+		FObjectAndNameAsStringProxyArchive Save(Writer, false);
+		Sender.NetSerialize(Save);
+		if (!TestFalse(TEXT("Push saves without errors"), Save.IsError()))
+		{
+			return false;
+		}
+	}
+	CheckFinishVelocity(TEXT("Sender after save"), Sender);
+
+	const auto CheckReceiver = [&](const FString& Label, FSWMoverHitReactionPush& Receiver)
+	{
+		FMemoryReader Reader(Bytes);
+		FObjectAndNameAsStringProxyArchive Load(Reader, false);
+		Receiver.NetSerialize(Load);
+		TestFalse(Label + TEXT(" loads without errors"), Load.IsError());
+		TestTrue(Label + TEXT(" consumes the entire push"), Reader.AtEnd());
+		TestEqual(Label + TEXT(" mix mode"), Receiver.MixMode, EMoveMixMode::OverrideVelocity);
+		TestEqual(Label + TEXT(" duration (ms)"), Receiver.DurationMs, 220.f);
+		TestEqual(Label + TEXT(" velocity"), Receiver.Velocity, Sender.Velocity);
+		CheckFinishVelocity(Label, Receiver);
+	};
+
+	FSWMoverHitReactionPush Fresh;
+	CheckReceiver(TEXT("Fresh receiver"), Fresh);
+
+	FSWMoverHitReactionPush Reused;
+	Reused.FinishVelocitySettings.FinishVelocityMode = ELayeredMoveFinishVelocityMode::SetVelocity;
+	Reused.FinishVelocitySettings.ClampVelocity = 999.f;
+	CheckReceiver(TEXT("Reused receiver"), Reused);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FPlayerHitReactionPushWalkingResimTest,
+	"ArtisticSW.GAS.HitReaction.PushWalkingResim",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FPlayerHitReactionPushWalkingResimTest::RunTest(const FString& Parameters)
+{
+	const auto* Spring = FindObjectSafe<UScriptStruct>(nullptr, TEXT("/Script/Mover.SmoothWalkingState"));
+	if (!TestNotNull(TEXT("Mover exposes the walking spring type"), Spring))
+	{
+		return false;
+	}
+
+	FMoverTimeStep Step;
+	Step.bIsResimulating = true;
+	Step.bIsFirstResimFrame = true;
+	FMoverSyncState Sync;
+	Sync.MovementMode = DefaultModeNames::Walking;
+	Sync.SyncStateCollection.FindOrAddDataByType(Spring);
+	auto ShouldRestore = [&Step, &Sync](bool bTravel = false, bool bFound = false)
+	{
+		return SWPlayerLocomotion::ShouldRestorePushWalking(Step, Sync, bTravel, bFound);
+	};
+	TestFalse(TEXT("Ordinary walking"), ShouldRestore());
+	auto Push = MakeShared<FSWMoverHitReactionPush>();
+	Push->DurationMs = 220.f;
+	Sync.LayeredMoves.QueueLayeredMove(Push);
+	TestFalse(TEXT("Queued push"), ShouldRestore());
+	Sync.LayeredMoves.GenerateActiveMoves(Step, nullptr, nullptr);
+	TestTrue(TEXT("Active push with a restored spring and missing marker"), ShouldRestore());
+	{
+		auto* Deck = NewObject<UBoxComponent>();
+		Sync.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>().SetMovementBase(Deck);
+		FMoverSyncState Idle;
+		Idle.MovementMode = DefaultModeNames::Walking;
+		Idle.SyncStateCollection.FindOrAddDataByType(Spring);
+		auto& Default = Idle.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
+		TestEqual(TEXT("Detached base"), int32(FSWMoverGaitState::NextPushDecaySteps(Sync, Idle, true)), 0);
+		Default.SetMovementBase(Deck);
+		auto& History = Idle.SyncStateCollection.FindOrAddMutableDataByType<FSWMoverGaitState>();
+		History.PushDecaySteps = FSWMoverGaitState::NextPushDecaySteps(Sync, Idle, true);
+		TestEqual(TEXT("Push exit"), int32(History.PushDecaySteps), 10);
+		TestTrue(TEXT("First idle replay"), SWPlayerLocomotion::ShouldRestorePushWalking(Step, Idle, false, false));
+		TestFalse(TEXT("Travel overrides history"), SWPlayerLocomotion::ShouldRestorePushWalking(Step, Idle, true, false));
+		TestEqual(TEXT("Travel clears history"), int32(FSWMoverGaitState::NextPushDecaySteps(Idle, Idle, false)), 0);
+		FBitWriter Writer(8);
+		bool bSuccess = false;
+		TestTrue(TEXT("Save history"), History.NetSerialize(Writer, nullptr, bSuccess) && bSuccess);
+		TestEqual(TEXT("Gaits and decay fit one byte"), Writer.GetNumBits(), int64(8));
+		FBitReader Reader(Writer.GetData(), Writer.GetNumBits());
+		FSWMoverGaitState Received;
+		TestTrue(TEXT("History disagreement reconciles"), Received.ShouldReconcile(History));
+		TestTrue(TEXT("Read history"), Received.NetSerialize(Reader, nullptr, bSuccess) && bSuccess);
+		TestFalse(TEXT("History matches"), Received.ShouldReconcile(History));
+		History.PushDecaySteps = Received.PushDecaySteps;
+		for (int32 Offset = 1; Offset <= 10; ++Offset)
+		{
+			TestEqual(FString::Printf(TEXT("Remaining at +%d"), Offset), int32(History.PushDecaySteps), 11 - Offset);
+			TestTrue(FString::Printf(TEXT("Idle replay at +%d"), Offset),
+				SWPlayerLocomotion::ShouldRestorePushWalking(Step, Idle, false, false));
+			History.PushDecaySteps = FSWMoverGaitState::NextPushDecaySteps(Idle, Idle, true);
+		}
+		TestEqual(TEXT("Consumed at end of +10"), int32(History.PushDecaySteps), 0);
+		TestFalse(TEXT("Expired history"), SWPlayerLocomotion::ShouldRestorePushWalking(Step, Idle, false, false));
+		uint8 Invalid = 11 << 4;
+		FBitReader InvalidReader(&Invalid, 8);
+		TestFalse(TEXT("Reject history beyond ten steps"), Received.NetSerialize(InvalidReader, nullptr, bSuccess));
+	}
+	TestFalse(TEXT("Existing marker, including an explicit false"), ShouldRestore(false, true));
+	TestFalse(TEXT("Travel input"), ShouldRestore(true));
+	Step.bIsFirstResimFrame = false;
+	TestFalse(TEXT("Later replay frame"), ShouldRestore());
+	Step.bIsFirstResimFrame = true;
+	Step.bIsResimulating = false;
+	TestFalse(TEXT("Forward simulation"), ShouldRestore());
+	Step.bIsResimulating = true;
+	Sync.MovementMode = DefaultModeNames::Falling;
+	TestFalse(TEXT("Falling"), ShouldRestore());
+	Sync.MovementMode = DefaultModeNames::Walking;
+	Sync.SyncStateCollection.RemoveDataByType(Spring);
+	TestFalse(TEXT("Missing spring"), ShouldRestore());
+	Sync.SyncStateCollection.FindOrAddDataByType(Spring);
+	Sync.LayeredMoves.QueueLayeredMove(MakeShared<FSWMoverMontageRootMove>());
+	Sync.LayeredMoves.GenerateActiveMoves(Step, nullptr, nullptr);
+	TestFalse(TEXT("Concurrent animation root motion"), ShouldRestore());
 	return !HasAnyErrors();
 }
 
