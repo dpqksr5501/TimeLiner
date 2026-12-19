@@ -1,4 +1,4 @@
-#include "BossAI/GunnerBossCombatData.h"
+﻿#include "BossAI/GunnerBossCombatData.h"
 #include "Animation/AnimMontage.h"
 #include "CollisionChannels.h"
 #if WITH_EDITOR
@@ -41,8 +41,28 @@ UGunnerBossCombatData::UGunnerBossCombatData()
 	Burst.PostAttackGap = 0.f;
 }
 
+const FGunnerImpactFeedback* UGunnerBossCombatData::ImpactFor(EGunnerImpact Kind) const
+{
+	switch (Kind)
+	{
+	case EGunnerImpact::Character: return &CharacterHit;
+	case EGunnerImpact::Wood: return &WoodHit;
+	case EGunnerImpact::Metal: return &MetalHit;
+	case EGunnerImpact::Water: return &WaterHit;
+	case EGunnerImpact::Other: return &OtherHit;
+	default: return nullptr;
+	}
+}
+
 bool UGunnerBossCombatData::Validate(FString& OutError) const
 {
+	if (bCommanderPatterns && (!Basic.Montage || !Burst.Montage || !ShotSound || !MuzzleFlash || !SpatialAttenuation
+		|| Basic.PrepareTime - Basic.LockTime < 1.25f || Basic.LockTime < 0.5f
+		|| BurstShotCount < 2 || BurstShotCount > 3 || Burst.LockTime < 0.3f || Burst.ShotGap < 0.19f))
+	{
+		OutError = TEXT("Commander requires both poses, spatial shot feedback and valid telegraph windows.");
+		return false;
+	}
 	if (FireSocketName.IsNone() || !FMath::IsFinite(AttackRange) || AttackRange <= 0.f
 		|| TargetAimOffset.ContainsNaN() || !FMath::IsFinite(AimUpdateInterval) || AimUpdateInterval <= 0.f
 		|| !Basic.IsValid() || !Burst.IsValid() || !Ray.IsValid() || BurstShotCount < 1 || BurstShotCount > 16

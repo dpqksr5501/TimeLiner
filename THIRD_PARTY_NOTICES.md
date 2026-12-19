@@ -2,6 +2,12 @@
 
 이 저장소에는 프로젝트 전체에 적용되는 공개 라이선스가 지정되어 있지 않습니다. 프로젝트 코드와 에셋을 외부에 배포하기 전에 적용되는 권한과 조건을 확인하세요.
 
+## Sengoku Arquebus Samurai
+
+T1 원거리 보스의 캐릭터 모델은 [Ded Makar (@kmkrtchyan70)의 Sengoku Arquebus Samurai](https://sketchfab.com/3d-models/sengoku-arquebus-samurai-703b420e440240b988705bf4c2058933)를 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)에 따라 수정한 것입니다. 원작자는 모델 제작에 Meshy를 사용했다고 밝혔습니다.
+
+프로젝트에서는 원본의 일체형 소품을 분리하고 메시, 갑옷과 손을 재구성했습니다. UV, 텍스처, 스키닝 및 거리별 메시를 새로 제작했습니다. 결합한 Unreal Engine 마네킹, 애니메이션 및 별도 소품에는 각 원본의 이용 조건이 적용됩니다.
+
 ## Godot Realistic Water Shader
 
 물 표현 실험 V3에서 참조한 Godot Realistic Water Shader에는 다음 MIT 라이선스와 저작권 고지가 적용됩니다. 적용 범위와 변환 내용은 실험 문서에서 확인할 수 있습니다.

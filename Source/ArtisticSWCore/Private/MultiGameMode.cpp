@@ -1,7 +1,8 @@
-// Fill out your copyright notice in the Description page of Project Settings.
+﻿// Fill out your copyright notice in the Description page of Project Settings.
 
 
 #include "MultiGameMode.h"
+#include "SinglePlayer/SWSinglePlayerSubsystem.h"
 #include "Room/SWRoomRuntimePaths.h"
 #include "Respawn/SWRespawnControllerInterface.h"
 
@@ -70,6 +71,16 @@ AMultiGameMode::AMultiGameMode()
 void AMultiGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
 {
     Super::InitGame(MapName, Options, ErrorMessage);
+
+	if (USWSinglePlayerSubsystem::IsSinglePlayerRequest(GetNetMode(), Options))
+	{
+		RequiredPlayerCount = MaxPlayerCount = 1;
+		bRequireAllPlayersReady = false;
+		bAutoReadyOnPostLogin = true;
+		bPauseable = true;
+		GetWorld()->GetSubsystem<USWSinglePlayerSubsystem>()->BeginRun();
+		GetGameInstance()->GetSubsystem<UPlayerProgressSubsystem>()->ClearSnapshot(0);
+	}
 
     UE_LOG(
         LogSWConnection,
@@ -1213,7 +1224,9 @@ bool AMultiGameMode::AssignRoleToPlayer(AController* Controller, bool bIsHost, c
 	PlayerRoles.Add(Controller, AssignedRole);
 	PlayerIndices.Add(Controller, PlayerIndex);
 	if (bIsHost) HostControllers.Add(Controller);
-	if (!PlayerKey.IsEmpty()) PlayerReconnectKeys.Add(Controller, PlayerKey);
+	// Offline restarts must never capture or consume the previous pawn's reconnect progress.
+	if (!PlayerKey.IsEmpty() && !USWSinglePlayerSubsystem::GetActive(GetWorld()))
+		PlayerReconnectKeys.Add(Controller, PlayerKey);
 
 	UE_LOG(
 		LogSWConnection,

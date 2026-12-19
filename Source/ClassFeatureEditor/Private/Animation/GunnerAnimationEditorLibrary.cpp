@@ -1,4 +1,4 @@
-#include "Animation/GunnerAnimationEditorLibrary.h"
+﻿#include "Animation/GunnerAnimationEditorLibrary.h"
 #include "Animation/AnimBlueprint.h"
 #include "Animation/AnimBlueprintGeneratedClass.h"
 #include "Animation/AnimMontage.h"
@@ -6,6 +6,8 @@
 #include "Animation/Skeleton.h"
 #include "AnimGraphNode_Root.h"
 #include "AnimGraphNode_Slot.h"
+#include "AnimGraphNode_LayeredBoneBlend.h"
+#include "AnimGraphNode_SequencePlayer.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphSchema.h"
 #include "Kismet2/BlueprintEditorUtils.h"
@@ -97,6 +99,67 @@ bool UGunnerAnimationEditorLibrary::ConnectCombatSlot(UAnimBlueprint* Blueprint)
 	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
 	FKismetEditorUtilities::CompileBlueprint(Blueprint, EBlueprintCompileOptions::SkipSave);
 	return Blueprint->Status != BS_Error;
+}
+
+bool UGunnerAnimationEditorLibrary::SetGunnerCarryPose(UAnimBlueprint* Blueprint, UAnimSequence* Carry, bool bAuditOnly)
+{
+	using namespace GunnerAnimationAuthoring;
+	if (!Blueprint || !Carry || Carry->IsValidAdditive() || Blueprint->TargetSkeleton != Carry->GetSkeleton()
+		|| Carry->GetSkeleton()->GetReferenceSkeleton().FindBoneIndex(TEXT("spine_01")) == INDEX_NONE) return false;
+	auto* Root = FindRoot(Blueprint);
+	auto* Result = Root ? Root->FindPin(TEXT("Result"), EGPD_Input) : nullptr;
+	if (!Result || Result->LinkedTo.Num() != 1) return false;
+	auto* Slot = Cast<UAnimGraphNode_Slot>(Result->LinkedTo[0]->GetOwningNode());
+	if (!Slot || Slot->Node.SlotName != SlotName) return false;
+	auto* Input = Slot->FindPin(TEXT("Source"), EGPD_Input);
+	if (!Input || Input->LinkedTo.Num() != 1) return false;
+	auto* Prior = Input->LinkedTo[0];
+	if (auto* Existing = Cast<UAnimGraphNode_LayeredBoneBlend>(Prior->GetOwningNode()))
+	{
+		auto* Upper = Existing->FindPin(TEXT("BlendPoses_0"), EGPD_Input);
+		auto* Base = Existing->FindPin(TEXT("BasePose"), EGPD_Input);
+		auto* Player = Upper && Upper->LinkedTo.Num() == 1
+			? Cast<UAnimGraphNode_SequencePlayer>(Upper->LinkedTo[0]->GetOwningNode()) : nullptr;
+		return Player && Player->Node.GetSequence() == Carry && Player->Node.IsLooping()
+			&& Base && Base->LinkedTo.Num() == 1 && Existing->Node.bMeshSpaceRotationBlend
+			&& Existing->Node.LayerSetup.Num() == 1 && Existing->Node.LayerSetup[0].BranchFilters.Num() == 1
+			&& Existing->Node.LayerSetup[0].BranchFilters[0].BoneName == TEXT("spine_01")
+			&& Slot->Node.bAlwaysUpdateSourcePose;
+	}
+	if (bAuditOnly) return false;
+
+	// Keep locomotion and its pelvis underneath the full-body action slot.
+	auto* Graph = Slot->GetGraph();
+	Graph->Modify();
+	Slot->Modify();
+	Root->Modify();
+	Slot->Node.bAlwaysUpdateSourcePose = true;
+	FGraphNodeCreator<UAnimGraphNode_SequencePlayer> PlayerCreator(*Graph);
+	auto* Player = PlayerCreator.CreateNode(false);
+	Player->Node.SetSequence(Carry);
+	Player->Node.SetLoopAnimation(true);
+	Player->NodePosX = Slot->NodePosX;
+	Player->NodePosY = Slot->NodePosY + 190;
+	PlayerCreator.Finalize();
+	FGraphNodeCreator<UAnimGraphNode_LayeredBoneBlend> BlendCreator(*Graph);
+	auto* Blend = BlendCreator.CreateNode(false);
+	Blend->Node.bMeshSpaceRotationBlend = true;
+	auto& Filter = Blend->Node.LayerSetup[0].BranchFilters.AddDefaulted_GetRef();
+	Filter.BoneName = TEXT("spine_01");
+	Filter.BlendDepth = 1;
+	Blend->NodePosX = Slot->NodePosX + 360;
+	Blend->NodePosY = Slot->NodePosY;
+	BlendCreator.Finalize();
+	Slot->NodePosX += 750;
+	Root->NodePosX += 750;
+	Input->BreakAllPinLinks();
+	const auto* Schema = Graph->GetSchema();
+	if (!Schema->TryCreateConnection(Prior, Blend->FindPin(TEXT("BasePose"), EGPD_Input))
+		|| !Schema->TryCreateConnection(Player->FindPin(TEXT("Pose"), EGPD_Output), Blend->FindPin(TEXT("BlendPoses_0"), EGPD_Input))
+		|| !Schema->TryCreateConnection(Blend->FindPin(TEXT("Pose"), EGPD_Output), Input)) return false;
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+	FKismetEditorUtilities::CompileBlueprint(Blueprint, EBlueprintCompileOptions::SkipSave);
+	return Blueprint->Status != BS_Error && SetGunnerCarryPose(Blueprint, Carry, true);
 }
 
 bool UGunnerAnimationEditorLibrary::AuditCombatAssets(UAnimBlueprint* Blueprint, UAnimMontage* Montage)

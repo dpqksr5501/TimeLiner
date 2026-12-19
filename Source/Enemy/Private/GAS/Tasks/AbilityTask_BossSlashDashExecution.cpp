@@ -1,4 +1,4 @@
-#include "GAS/Tasks/AbilityTask_BossSlashDashExecution.h"
+﻿#include "GAS/Tasks/AbilityTask_BossSlashDashExecution.h"
 #include "Movement/SWMovementBase.h"
 #include "GAS/Ability/Boss/GA_BossDashSlash.h"
 
@@ -126,7 +126,6 @@ void UAbilityTask_BossSlashDashExecution::Activate()
 	{
 		// Continuations start the slash and movement together, without another charge.
 		Phase = EDashSlashPhase::DashAttacking;
-		StartExecutedPathPresentation();
 		Boss->GetWorldTimerManager().SetTimer(WatchdogTimer, this, &ThisClass::HandleMontageInterrupted,
 			DashDuration + GetSectionDurationSeconds(MontageConfig.AttackSectionName) + MontageConfig.RecoveryTimeout + 2.f, false);
 		BeginDash();
@@ -139,12 +138,15 @@ void UAbilityTask_BossSlashDashExecution::Activate()
 		return;
 	}
 	StartPathTelegraph();
+	if (!IsActive() || bFinishing) return;
 	StartChargingCue();
+	if (!IsActive() || bFinishing) return;
 	// A malformed montage or invalidated deck must not leave an infinite cue or Busy state.
 	const float Wait = TotalWaitOverride >= 0.f ? TotalWaitOverride : Boss->GetBalancedTelegraphDuration(GetSectionDurationSeconds(MontageConfig.WindupEnterSectionName) + MontageConfig.WindupHoldDuration);
 	Boss->GetWorldTimerManager().SetTimer(WatchdogTimer, this, &ThisClass::HandleMontageInterrupted, Wait + DashDuration + GetSectionDurationSeconds(MontageConfig.AttackSectionName) + MontageConfig.RecoveryTimeout + 2.f, false);
 
 	Phase = EDashSlashPhase::WindupEntering;
+	Boss->GetWorldTimerManager().SetTimer(DashTimerHandle, this, &ThisClass::UpdateWindupFacing, DashTickInterval, true);
 	const float LeadInDuration = GetSectionDurationSeconds(MontageConfig.WindupEnterSectionName);
 	if (LeadInDuration <= KINDA_SMALL_NUMBER)
 	{
@@ -208,10 +210,6 @@ void UAbilityTask_BossSlashDashExecution::ReleaseWindupAndBeginDash()
 		return;
 	}
 
-	// The same authoritative frame releases the hold pose and starts movement.
-	StartExecutedPathPresentation();
-	StopPathTelegraph();
-	StopChargingCue();
 	BeginDash();
 }
 
@@ -256,10 +254,17 @@ void UAbilityTask_BossSlashDashExecution::BeginDash()
 		: FRotationMatrix::MakeFromXZ(PathDirection, SurfaceNormal).ToQuat();
 	Boss->SetActorLocationAndRotation(
 		StartWorld, StartRotation, false, nullptr, ETeleportType::TeleportPhysics);
+	if (AController* Controller = Boss->GetController()) Controller->SetControlRotation(StartRotation.Rotator());
 	if (AEnemyShip* Ship = Boss->GetHostShip(); Ship && Ship->GetDeckWalkAreaComponent())
 		SWMovementBase::Set(*Movement, Ship->GetDeckWalkAreaComponent()->GetMovementBase(*Boss));
 	PreviousWorldLocation = StartWorld;
 	DashStartServerTime = Boss->GetWorld()->GetTimeSeconds();
+	// Publish execution only once the same committed path has passed its final validation.
+	StopPathTelegraph();
+	StopChargingCue();
+	if (!IsActive() || bFinishing) return;
+	StartExecutedPathPresentation();
+	if (!IsActive() || bFinishing) return;
 	ActivateDashCollision();
 	if (!IsActive() || bFinishing) return;
 
@@ -330,10 +335,11 @@ void UAbilityTask_BossSlashDashExecution::TickDash()
 		return;
 	}
 	const FVector NewWorldLocation = FMath::Lerp(StartWorld, EndWorld, Alpha);
-	const FVector MoveDirection = (NewWorldLocation - PreviousWorldLocation).GetSafeNormal();
-	const FQuat NewRotation = MoveDirection.IsNearlyZero()
+	// Deck transport belongs in the world sweep, not in the attack heading.
+	const FVector PathDirection = (EndWorld - StartWorld).GetSafeNormal();
+	const FQuat NewRotation = PathDirection.IsNearlyZero()
 		? Boss->GetActorQuat()
-		: FRotationMatrix::MakeFromXZ(MoveDirection, SurfaceNormal).ToQuat();
+		: FRotationMatrix::MakeFromXZ(PathDirection, SurfaceNormal).ToQuat();
 
 	Boss->SetActorLocationAndRotation(
 		NewWorldLocation,
@@ -838,10 +844,11 @@ bool UAbilityTask_BossSlashDashExecution::LockMovementToCommittedStart()
 	}
 	CachedMovementMode = Movement->MovementMode;
 	CachedCustomMovementMode = Movement->CustomMovementMode;
-	CachedMaxWalkSpeed = Movement->MaxWalkSpeed;
+	CachedBaseMovementSpeed = Boss->GetBaseMovementSpeed();
+	Boss->ConsumeMovementInputVector();
 	Movement->StopMovementImmediately();
 	Movement->SetMovementMode(MOVE_Walking);
-	Movement->MaxWalkSpeed = 0.0f;
+	Boss->SetBaseMovementSpeed(0.f);
 	Movement->bForceNextFloorCheck = true;
 	bMovementLocked = true;
 
@@ -850,10 +857,48 @@ bool UAbilityTask_BossSlashDashExecution::LockMovementToCommittedStart()
 		? Boss->GetActorQuat()
 		: FRotationMatrix::MakeFromXZ(Direction, SurfaceNormal).ToQuat();
 	Boss->SetActorRotation(Rotation, ETeleportType::TeleportPhysics);
+	if (AController* Controller = Boss->GetController()) Controller->SetControlRotation(Rotation.Rotator());
 	if (AEnemyShip* Ship = Boss->GetHostShip(); Ship && Ship->GetDeckWalkAreaComponent())
 		SWMovementBase::Set(*Movement, Ship->GetDeckWalkAreaComponent()->GetMovementBase(*Boss));
 	Boss->ForceNetUpdate();
 	return true;
+}
+
+void UAbilityTask_BossSlashDashExecution::UpdateWindupFacing()
+{
+	if (bFinishing || (Phase != EDashSlashPhase::WindupEntering && Phase != EDashSlashPhase::WindupHolding)) return;
+	AShipBossEnemy* Boss = GetBossAvatar();
+	const UCharacterMovementComponent* Movement = Boss ? Boss->GetCharacterMovement() : nullptr;
+	FVector Start, End, Up;
+	if (!Movement || !Movement->IsMovingOnGround() || !ResolveCommittedPathWorld(Start, End, Up))
+	{
+		FinishDash(true);
+		return;
+	}
+	const FVector Forward = (End - Start).GetSafeNormal();
+	if (Forward.IsNearlyZero()) return;
+	const FQuat Rotation = FRotationMatrix::MakeFromXZ(Forward, Up).ToQuat();
+	// A walking capsule can drift relative to a pitching deck even at zero speed.
+	// Keep the charge at the committed start in the deck plane and let floor
+	// following handle height. A blocked correction must not push through a pawn.
+	const FVector Drift = FVector::VectorPlaneProject(Start - Boss->GetActorLocation(), Up);
+	if (Drift.SizeSquared() > FMath::Square(1.f))
+	{
+		FHitResult Hit;
+		Boss->SetActorLocationAndRotation(Boss->GetActorLocation() + Drift, Rotation, true, &Hit);
+		if (!IsActive() || bFinishing) return;
+		const float Residual = FVector::VectorPlaneProject(Start - Boss->GetActorLocation(), Up).SizeSquared();
+		if (Hit.bBlockingHit && Residual > FMath::Square(12.f))
+		{
+			FinishDash(true);
+			return;
+		}
+	}
+	else if (!Boss->GetActorQuat().Equals(Rotation))
+	{
+		Boss->SetActorRotation(Rotation);
+	}
+	if (AController* Controller = Boss->GetController()) Controller->SetControlRotation(Rotation.Rotator());
 }
 
 void UAbilityTask_BossSlashDashExecution::RestoreMovementAfterAbility()
@@ -872,11 +917,11 @@ void UAbilityTask_BossSlashDashExecution::RestoreMovementAfterAbility()
 		return;
 	}
 	Movement->StopMovementImmediately();
-	Movement->MaxWalkSpeed = CachedMaxWalkSpeed;
 	if (ASC && ASC->HasMatchingGameplayTag(State_Dead))
 	{
 		return;
 	}
+	Boss->SetBaseMovementSpeed(CachedBaseMovementSpeed);
 	Movement->SetMovementMode(CachedMovementMode, CachedCustomMovementMode);
 	Movement->bForceNextFloorCheck = true;
 	if (Boss)

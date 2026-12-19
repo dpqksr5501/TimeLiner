@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
@@ -39,6 +39,10 @@ struct ENEMY_API FBossBasicAttackEntry
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Selection", meta = (ClampMin = "0.0"))
 	float SelectionWeight = 1.0f;
+
+	/** Prefer this variation inside the given fraction of equipped weapon reach. Zero uses ordinary weighted selection. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Selection", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float CloseRangeFraction = 0.0f;
 
 	/** Fallback for source animations that do not author ANS_HitScanWindow. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Hit Scan")
@@ -81,7 +85,8 @@ public:
 	const FBossBasicAttackEntry* SelectAttack(
 		const UAbilitySystemComponent* AbilitySystem,
 		FName PreviousAttackId,
-		float RandomFraction) const;
+		float RandomFraction,
+		float TargetDistanceInWeaponRanges = TNumericLimits<float>::Max()) const;
 
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;

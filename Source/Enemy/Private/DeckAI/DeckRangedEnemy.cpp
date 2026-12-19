@@ -1,8 +1,10 @@
-#include "DeckAI/DeckRangedEnemy.h"
+﻿#include "DeckAI/DeckRangedEnemy.h"
 #include "Movement/SWMovementBase.h"
+#include "SinglePlayer/SWSinglePlayerObjectiveSubsystem.h"
 #include "ShipAI/EnemyShipDiagnostics.h"
 
 #include "AbilitySystemComponent.h"
+#include "BaseGameplayTags.h"
 #include "AI/BaseAIController.h"
 #include "AIController.h"
 #include "BrainComponent.h"
@@ -51,6 +53,7 @@ bool ADeckEnemy::CanMoveOnDeck() const
 {
 	const auto* Host = GetDeckHostShip();
 	return HasAuthority() && !bAwaitingSnapshotCompletion && bPoolActive && !bDeathHandled
+		&& !GetAbilitySystemComponent()->HasMatchingGameplayTag(State_Boss_Busy)
 		&& IsValid(Host) && Host->CanDeployDeckEnemies();
 }
 
@@ -222,7 +225,7 @@ bool ADeckEnemy::PreparePoolActivation(
 		: InHostShip->ResolveDeckCharacterTransform(
 			InitialWaypointId, HalfHeight, AuthoritativeStartTransform);
 	if (ReservedTransform) AuthoritativeStartTransform = *ReservedTransform;
-	
+
 	if (!bResolvedStart || AuthoritativeStartTransform.ContainsNaN())
 	{
 		return false;
@@ -259,6 +262,10 @@ bool ADeckEnemy::CommitPoolActivation()
 	if (!HasAuthority() || !bPoolActivationPrepared || bPoolActive || !Host || !Host->CanDeployDeckEnemies()) return false;
 	bPoolActivationPrepared = false;
 	bPoolActive = true;
+	if (GetNetMode() == NM_Standalone)
+	{
+		GetWorld()->GetSubsystem<USWSinglePlayerObjectiveSubsystem>()->RegisterEnemy(this);
+	}
 	RefreshPoolNetState(true);
 	ApplyPoolPresentationState();
 	RestoreDeckMovementState();

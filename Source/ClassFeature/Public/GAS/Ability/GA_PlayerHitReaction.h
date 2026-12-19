@@ -1,4 +1,4 @@
-// Fill out your copyright notice in the Description page of Project Settings.
+﻿// Fill out your copyright notice in the Description page of Project Settings.
 
 #pragma once
 
@@ -21,6 +21,9 @@ UCLASS()
 class CLASSFEATURE_API UGA_PlayerHitReaction : public UBaseHitReactionGameplayAbility
 {
 	GENERATED_BODY()
+
+public:
+	virtual UAnimMontage* GetHitReactionMontage(EBaseHitReactionDirection Direction) const override;
 
 protected:
 	virtual bool CanActivateAbility(const FGameplayAbilitySpecHandle Handle,

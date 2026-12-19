@@ -1,4 +1,4 @@
-// Fill out your copyright notice in the Description page of Project Settings.
+﻿// Fill out your copyright notice in the Description page of Project Settings.
 
 #pragma once
 
@@ -49,7 +49,7 @@ protected:
 	EBaseHitReactionDirection CalculateHitReactionDirection(const FGameplayEventData& TriggerEventData) const;
 
 	UFUNCTION(BlueprintPure, Category = "HitReaction")
-	UAnimMontage* GetHitReactionMontage(EBaseHitReactionDirection Direction) const;
+	virtual UAnimMontage* GetHitReactionMontage(EBaseHitReactionDirection Direction) const;
 
 	/**
 	 * Called after the hit direction has been resolved and before the reaction montage starts.

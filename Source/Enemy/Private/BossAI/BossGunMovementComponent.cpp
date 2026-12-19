@@ -1,4 +1,5 @@
-#include "BossAI/BossGunMovementComponent.h"
+﻿#include "BossAI/BossGunMovementComponent.h"
+#include "BossAI/BossDeckPatternComponent.h"
 #include "Movement/SWMovementBase.h"
 #include "BossAI/GunnerBossEnemy.h"
 #include "BossAI/GunnerBossCombatData.h"
@@ -45,7 +46,7 @@ void UBossGunMovementComponent::BeginFocus(AActor* Target)
 		bOldControllerYaw = OwnerBoss->bUseControllerRotationYaw;
 		OwnerBoss->GetCharacterMovement()->bOrientRotationToMovement = false;
 		OwnerBoss->GetCharacterMovement()->bUseControllerDesiredRotation = true;
-		OwnerBoss->bUseControllerRotationYaw = true;
+		OwnerBoss->bUseControllerRotationYaw = false;
 	}
 	if (AAIController* AI = Cast<AAIController>(OwnerBoss->GetController())) AI->SetFocus(Target);
 }
@@ -72,7 +73,7 @@ void UBossGunMovementComponent::Stop()
 	PlannedTarget.Reset();
 }
 
-bool UBossGunMovementComponent::Plan(AActor* Target, bool bRetreat, bool bApproach)
+bool UBossGunMovementComponent::Plan(AActor* Target, bool bRetreat, bool bApproach, bool bFindNewFireAngle)
 {
 	AGunnerBossEnemy* OwnerBoss = Boss();
 	UDeckWalkAreaComponent* Area = OwnerBoss->GetHostShip()->GetDeckWalkAreaComponent();
@@ -84,14 +85,18 @@ bool UBossGunMovementComponent::Plan(AActor* Target, bool bRetreat, bool bApproa
 	const FVector TargetLocal = Area->ToLocal(Target->GetActorLocation());
 	const FVector CurrentLocal = Area->ToLocal(OwnerBoss->GetActorLocation());
 	const float CurrentDistance = FVector::Dist2D(CurrentLocal, TargetLocal);
+	const FVector CurrentFireAngle = (CurrentLocal - TargetLocal).GetSafeNormal2D();
 	TArray<FDeckWalkLocation> Candidates;
 	Area->GetReachableLocations(Start, Candidates, false);
 	Candidates.Sort([&](const FDeckWalkLocation& A, const FDeckWalkLocation& B)
 	{
 		const auto Score = [&](const FDeckWalkLocation& Point)
 		{
+			const FVector CandidateFireAngle = (Point.LocalFloor - TargetLocal).GetSafeNormal2D();
+			const float SameAnglePenalty = bFindNewFireAngle
+				? ReturnBandTolerance * 3.f * FMath::Max(0.f, FVector::DotProduct(CurrentFireAngle, CandidateFireAngle)) : 0.f;
 			return FMath::Abs(FVector::Dist2D(Point.LocalFloor, TargetLocal) - PreferredDistance)
-				+ FVector::Dist2D(Point.LocalFloor, Start.LocalFloor) * TravelScoreWeight;
+				+ FVector::Dist2D(Point.LocalFloor, Start.LocalFloor) * TravelScoreWeight + SameAnglePenalty;
 		};
 		const float SA = Score(A), SB = Score(B);
 		return SA == SB ? A.NodeIndex < B.NodeIndex : SA < SB;
@@ -141,11 +146,6 @@ EBossGunMovementResult UBossGunMovementComponent::UpdatePosition(AActor* Target,
 	const double Now = GetWorld()->GetTimeSeconds();
 	if (Route->HasGoal())
 	{
-		if (bClear && FMath::Abs(Distance - PreferredDistance) <= ReturnBandTolerance)
-		{
-			Stop();
-			return EBossGunMovementResult::Ready;
-		}
 		if (PlannedTarget.Get() != Target || (Now >= NextPlanTime
 			&& FVector::Dist2D(PlannedTargetLocal, Area->ToLocal(Target->GetActorLocation())) >= TargetMoveThreshold))
 		{
@@ -159,13 +159,15 @@ EBossGunMovementResult UBossGunMovementComponent::UpdatePosition(AActor* Target,
 			if (Result == EDeckWalkRouteTick::Moving) return EBossGunMovementResult::Moving;
 			Stop();
 			NextPlanTime = Now + ReplanInterval;
-			return bClear ? EBossGunMovementResult::Ready : EBossGunMovementResult::Waiting;
+			return OwnerBoss->GunCombat->HasClearLine(Target) ? EBossGunMovementResult::Ready : EBossGunMovementResult::Waiting;
 		}
 	}
-	if (!bRetreat && !bApproach && bClear) return EBossGunMovementResult::Ready;
+	// Spend one route search per completed late-phase reload. A crowded deck must not stall combat.
+	const bool bReposition = Now >= NextPlanTime && OwnerBoss->GetDeckPatterns()->TakeRepositionRequest();
+	if (!bRetreat && !bApproach && bClear && !bReposition) return EBossGunMovementResult::Ready;
 	if (Now < NextPlanTime) return bClear ? EBossGunMovementResult::Ready : EBossGunMovementResult::Waiting;
 	NextPlanTime = Now + ReplanInterval;
-	if (Plan(Target, bRetreat, bApproach)) return EBossGunMovementResult::Moving;
+	if (Plan(Target, bRetreat, bApproach, !bClear || bReposition)) return EBossGunMovementResult::Moving;
 	// A trapped boss with a clear shot still fights instead of retrying retreat forever.
 	return bClear ? EBossGunMovementResult::Ready : EBossGunMovementResult::Waiting;
 }

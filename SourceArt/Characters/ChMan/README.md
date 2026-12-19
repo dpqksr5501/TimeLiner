@@ -1,8 +1,8 @@
 # ChMan UE5 제작본 — 2026-10-31
 
-전용 PhysicsAsset 후속 제작과 시체 시스템의 현재 적용·검증 범위는 [시체 통합 보고서](../../../../docs/Player_Ragdoll_Integration_2026-10-31.md)를 따른다. 아래 초기 자동 피팅 설명을 갱신한다.
+전용 PhysicsAsset 후속 제작과 시체 시스템의 현재 적용·검증 범위는 [시체 통합 보고서](../../../docs/Legacy/docs/Player_Ragdoll_Integration_2026-10-31.md)를 따른다. 아래 초기 자동 피팅 설명을 갱신한다.
 
-Blender MCP로 원본을 조사하고 실제 프로젝트 마네킹과 비교해 만든 작업본이다. Desktop 원본 FBX와 기존 `/Game/jiwon/Characters/ChManNewRig`, 공용 Manny Skeleton은 보존했다. 이후 남성 플레이어 BP와 ABP에도 적용했다. 런타임 변경 및 검증은 [통합 보고서](../../../../docs/ChMan_Runtime_Integration_2026-10-31.md)를 참조한다.
+Blender MCP로 원본을 조사하고 실제 프로젝트 마네킹과 비교해 만든 작업본이다. Desktop 원본 FBX와 기존 `/Game/jiwon/Characters/ChManNewRig`, 공용 Manny Skeleton은 보존했다. 이후 남성 플레이어 BP와 ABP에도 적용했다. 런타임 변경 및 검증은 [통합 보고서](../../../docs/Legacy/docs/ChMan_Runtime_Integration_2026-10-31.md)를 참조한다.
 
 ## 사용할 파일
 

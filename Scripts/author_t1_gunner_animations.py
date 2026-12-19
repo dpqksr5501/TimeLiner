@@ -19,6 +19,15 @@ def copy_asset(source, destination):
 
 
 def main():
+    blueprint = required(FOLDER + 'BP_T1Boss_Enemy')
+    boss = unreal.get_default_object(blueprint.generated_class())
+    mesh = boss.get_editor_property('mesh')
+    if mesh.get_editor_property('skeletal_mesh_asset').get_name() == 'SKM_SengokuCommander':
+        from pathlib import Path
+        import runpy
+        runpy.run_path(str(Path(unreal.Paths.project_dir()) / 'Scripts/Editor/author_sengoku_motion.py'),
+                       run_name='__main__')
+        return
     aim = copy_asset(SOURCE + 'MF_Rifle_Idle_ADS', ANIMS + 'AS_T1Boss_RifleAim')
     fire = copy_asset(SOURCE + 'MM_Rifle_Fire', ANIMS + 'AS_T1Boss_RifleFire')
     # Editor source keys are absolute poses. Recompress the dedicated copy as a
@@ -31,9 +40,6 @@ def main():
         if not unreal.EditorAssetLibrary.save_loaded_asset(sequence):
             raise RuntimeError('Could not save ' + sequence.get_path_name())
 
-    blueprint = required(FOLDER + 'BP_T1Boss_Enemy')
-    boss = unreal.get_default_object(blueprint.generated_class())
-    mesh = boss.get_editor_property('mesh')
     combat = boss.get_editor_property('combat_data')
     if not combat:
         raise RuntimeError('Boss has no Combat Data')

@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/Pawn.h"
@@ -1325,6 +1325,9 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+	void InitializeShipNetworkPhysics();
+	void SyncNetworkPhysicsLocalRelay();
+	void SetShipPhysicsObject(Chaos::FConstPhysicsObjectHandle PhysicsObject);
 	void ToggleBombardmentAbilityAuthoritative();
 	void CancelBombardmentAbilityAuthoritative();
 	void SetBombardmentTargetingAuthoritative(bool bEnabled);

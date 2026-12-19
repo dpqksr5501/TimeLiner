@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "Abilities/Tasks/AbilityTask.h"
@@ -32,6 +32,7 @@ public:
 	UPROPERTY(BlueprintAssignable) FBossVanishRelocationDelegate OnFailed;
 	UPROPERTY(BlueprintAssignable) FBossVanishLocationDelegate OnDeparture;
 	UPROPERTY(BlueprintAssignable) FBossVanishLocationDelegate OnArrival;
+	UPROPERTY() FBossVanishRelocationDelegate OnBeforeReveal;
 	bool HasStartedHiding() const { return bStartedHiding; }
 	virtual void Activate() override;
 protected:

@@ -1,5 +1,10 @@
-#include "Network/Lobby/SWConnectionLobbyWidget.h"
+﻿#include "Network/Lobby/SWConnectionLobbyWidget.h"
 #include "Components/Button.h"
+#include "Components/SizeBox.h"
+#include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
+#include "SinglePlayer/SWSinglePlayerSubsystem.h"
+#include "Engine/World.h"
 #include "Components/EditableTextBox.h"
 #include "Components/TextBlock.h"
 #include "Components/WidgetSwitcher.h"
@@ -15,6 +20,42 @@ USWRoomSubsystem* USWConnectionLobbyWidget::GetRoom() const
 void USWConnectionLobbyWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
+	// Preserve the designer's layout and style. An authored SinglePlayerButton takes precedence.
+	if (!SinglePlayerButton && CreateButton && WidgetTree)
+	{
+		auto* Template = Cast<USizeBox>(CreateButton->GetParent());
+		auto* Stack = Template ? Cast<UVerticalBox>(Template->GetParent()) : nullptr;
+		if (Stack)
+		{
+			auto* Box = WidgetTree->ConstructWidget<USizeBox>();
+			if (Template->IsWidthOverride()) Box->SetWidthOverride(Template->GetWidthOverride());
+			if (Template->IsHeightOverride()) Box->SetHeightOverride(Template->GetHeightOverride());
+			SinglePlayerButton = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("SinglePlayerButton"));
+			FButtonStyle Style = CreateButton->GetStyle();
+			Style.Hovered.TintColor = FSlateColor(FLinearColor(0.12f, 0.33f, 0.48f, 0.8f));
+			SinglePlayerButton->SetStyle(Style);
+			SinglePlayerButton->SetBackgroundColor(CreateButton->GetBackgroundColor());
+			auto* Label = WidgetTree->ConstructWidget<UTextBlock>();
+			if (const auto* Existing = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("CreateButtonLabel"))))
+			{
+				FSlateFontInfo Font = Existing->GetFont();
+				Font.Size = 30;
+				Label->SetFont(Font);
+				Label->SetColorAndOpacity(Existing->GetColorAndOpacity());
+			}
+			Label->SetJustification(ETextJustify::Center);
+			Label->SetText(FText::FromString(TEXT("Single Player")));
+			SinglePlayerButton->SetContent(Label);
+			Box->SetContent(SinglePlayerButton);
+			Stack->InsertChildAt(Stack->GetChildIndex(Template), Box, Template->Slot);
+			// The canvas reserves 320 px, including the optional Continue row.
+			for (UWidget* Row : Stack->GetAllChildren())
+			{
+				if (auto* RowSlot = Cast<UVerticalBoxSlot>(Row->Slot)) RowSlot->SetPadding(FMargin(0.f, 4.f));
+			}
+		}
+	}
+	if (SinglePlayerButton) SinglePlayerButton->OnClicked.AddUniqueDynamic(this, &ThisClass::StartSinglePlayer);
 	if (CreateButton) CreateButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenCreate);
 	if (ContinueButton) ContinueButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenContinue);
 	if (JoinButton) JoinButton->OnClicked.AddUniqueDynamic(this, &ThisClass::OpenJoin);
@@ -95,12 +136,32 @@ void USWConnectionLobbyWidget::Refresh()
 	Show(ContinueButton, bHasSavedRoom);
 	if (ContinueButton) ContinueButton->SetIsEnabled(bCanHost);
 	if (CreateButton) CreateButton->SetIsEnabled(bCanHost);
+	if (SinglePlayerButton) SinglePlayerButton->SetIsEnabled(!Room || bCanSubmit);
 	if (AutoHostButton) AutoHostButton->SetIsEnabled(bCanHost && bCanSubmit);
 	if (ManualHostButton) ManualHostButton->SetIsEnabled(bCanHost && bCanSubmit);
 	if (JoinSubmitButton) JoinSubmitButton->SetIsEnabled(bCanSubmit);
 	if (ConnectHostButton) ConnectHostButton->SetIsEnabled(Room && Room->GetRoomState() == ESWRoomState::StartingServer && !Room->GetRoomCode().IsEmpty());
 	if (RoomCodeOutput) RoomCodeOutput->SetText(FText::FromString(Room ? Room->GetRoomCode() : FString()));
 	if (StatusText) StatusText->SetText(Room ? Room->GetRoomMessage() : FText::GetEmpty());
+}
+
+void USWConnectionLobbyWidget::StartSinglePlayer()
+{
+	if (Panel != EPanel::Home || !GetWorld()) return;
+	const USWRoomSubsystem* Room = GetRoom();
+	if (Room && Room->GetRoomState() != ESWRoomState::Idle && Room->GetRoomState() != ESWRoomState::Failed) return;
+	if (GetWorld()->GetSubsystem<USWSinglePlayerSubsystem>()->OpenConfiguredLevel())
+	{
+		SetIsEnabled(false);
+	}
+	else if (SinglePlayerButton)
+	{
+		SinglePlayerButton->SetToolTipText(FText::FromString(TEXT("싱글 플레이 레벨 설정과 패키징 목록을 확인하세요.")));
+		if (UTextBlock* Label = Cast<UTextBlock>(SinglePlayerButton->GetContent()))
+		{
+			Label->SetText(FText::FromString(TEXT("Map not set")));
+		}
+	}
 }
 
 void USWConnectionLobbyWidget::OpenCreate()

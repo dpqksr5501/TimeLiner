@@ -1,4 +1,4 @@
-#include "GAS/Ability/Boss/GA_BossChainVanish.h"
+﻿#include "GAS/Ability/Boss/GA_BossChainVanish.h"
 
 #include "AbilitySystemComponent.h"
 #include "AI/PointSelectionFailure.h"
@@ -93,8 +93,8 @@ void UGA_BossChainVanish::HandleRevealedAtDestination()
 	AShipBossEnemy* Boss = GetBossAvatar();
 	FDeckWalkLocation Destination;
 	if (!Boss || !IsVanishTargetValid()) { FinishAttack(true); return; }
-	if (!UBossDeckPointSelector::SelectDestinationLocation(Boss->GetHostShip(), Boss, GetVanishTarget(),
-			EBossDestinationPurpose::Vanish, EBossDestinationRelation::BehindTarget, RetrySelectionSettings, Destination)
+	if (!UBossDeckPointSelector::SelectVanishFollowUp(Boss->GetHostShip(), Boss, GetVanishTarget(),
+			RetrySelectionSettings, GetAttackRangeInset(), Destination)
 		|| !Boss->TrySetDestinationLocation(Destination, false))
 	{
 		EnemyPointSelectionFailure::Log(this, Boss, TEXT("No valid ChainVanish relocation point."));
