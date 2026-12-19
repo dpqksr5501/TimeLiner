@@ -13,4 +13,9 @@ public:
 	virtual void HandleImpact(const FHitResult& Hit, float TimeSlice = 0.f,
 		const FVector& MoveDelta = FVector::ZeroVector) override;
 	virtual FVector GetPenetrationAdjustment(const FHitResult& Hit) const override;
+#if UE_BUILD_DEVELOPMENT || WITH_EDITOR
+protected:
+	virtual bool ResolvePenetrationImpl(const FVector& Adjustment, const FHitResult& Hit, const FQuat& NewRotation) override;
+	virtual void PerformMovement(float DeltaTime) override;
+#endif
 };

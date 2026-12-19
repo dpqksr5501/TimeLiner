@@ -6,6 +6,7 @@
 #include "DeckAI/DeckEnemyNavigationComponent.h"
 #include "DeckAI/DeckRangedEnemy.h"
 #include "DeckAI/DeckWalkRouteComponent.h"
+#include "DeckAI/DeckContactProbe.h"
 #include "GameFramework/CharacterMovementComponent.h"
 
 UBTT_MoveAroundDeckTarget::UBTT_MoveAroundDeckTarget()
@@ -20,12 +21,14 @@ EBTNodeResult::Type UBTT_MoveAroundDeckTarget::ExecuteTask(UBehaviorTreeComponen
 	Cleanup(); Elapsed = SegmentRemaining = 0.0f;
 	Enemy = OwnerComp.GetAIOwner() ? Cast<ADeckEnemy>(OwnerComp.GetAIOwner()->GetPawn()) : nullptr;
 	Target = OwnerComp.GetBlackboardComponent() ? Cast<AActor>(OwnerComp.GetBlackboardComponent()->GetValueAsObject(GetSelectedBlackboardKey())) : nullptr;
+	SWDeckContact::Sample(Enemy.Get(), TEXT("Strafe.Execute"));
 	if (!Enemy.IsValid() || !Enemy->CanMoveOnDeck() || !Enemy->IsValidCombatTarget(Target.Get())) { Cleanup(); return EBTNodeResult::Failed; }
 	if (!Enemy->GetDeckCombatComponent()->IsCoolingDown()) { Cleanup(); return EBTNodeResult::Succeeded; }
 	Direction = Enemy->GetDeckRandomStream().RandRange(0, 1) == 0 ? -1.0f : 1.0f;
 	Enemy->SetBaseMovementSpeed(MoveSpeed);
 	Enemy->GetDeckCombatComponent()->AcquireFocus(); bOwnsFocus = true;
 	if (!PlanNextSegment()) { Cleanup(); return EBTNodeResult::Failed; }
+	SWDeckContact::Sample(Enemy.Get(), TEXT("Strafe.Started"));
 	return EBTNodeResult::InProgress;
 }
 bool UBTT_MoveAroundDeckTarget::PlanNextSegment()
@@ -40,6 +43,7 @@ bool UBTT_MoveAroundDeckTarget::PlanNextSegment()
 }
 void UBTT_MoveAroundDeckTarget::TickTask(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory, float DeltaSeconds)
 {
+	SWDeckContact::Sample(Enemy.Get(), TEXT("Strafe.Tick"));
 	Elapsed += DeltaSeconds;
 	if (!Enemy.IsValid() || !Enemy->CanMoveOnDeck() || Enemy->GetCombatTarget() != Target.Get() || !Enemy->IsValidCombatTarget(Target.Get()))
 	{
@@ -49,6 +53,7 @@ void UBTT_MoveAroundDeckTarget::TickTask(UBehaviorTreeComponent& OwnerComp, uint
 	Combat->RefreshFocus();
 	if (!Combat->IsCoolingDown() || Elapsed >= MaximumDuration)
 	{
+		SWDeckContact::Sample(Enemy.Get(), TEXT("Strafe.EarlySuccess"));
 		Cleanup(); FinishLatentTask(OwnerComp, EBTNodeResult::Succeeded); return;
 	}
 	UDeckWalkRouteComponent* Route = Enemy->GetDeckWalkRouteComponent();
@@ -64,6 +69,7 @@ void UBTT_MoveAroundDeckTarget::TickTask(UBehaviorTreeComponent& OwnerComp, uint
 	}
 	Enemy->GetDeckEnemyNavigationComponent()->ReplanIfTargetMoved(Target.Get());
 	const EDeckWalkRouteTick Result = Route->TickRoute(DeltaSeconds, 30.0f, 1.0f, MaximumDuration, MoveSpeed, 10.0f);
+	SWDeckContact::Sample(Enemy.Get(), TEXT("Strafe.Result"), nullptr, FVector::ZeroVector, int32(Result));
 	if (Result == EDeckWalkRouteTick::Failed || Result == EDeckWalkRouteTick::Blocked)
 	{
 		EnemyPointSelectionFailure::Log(this, Enemy.Get(), TEXT("Deck strafe route is no longer usable."));
@@ -86,6 +92,7 @@ void UBTT_MoveAroundDeckTarget::Cleanup()
 {
 	if (Enemy.IsValid())
 	{
+		SWDeckContact::Sample(Enemy.Get(), TEXT("Strafe.Cleanup"));
 		Enemy->GetDeckWalkRouteComponent()->StopWalkingMovement();
 		Enemy->GetDeckEnemyNavigationComponent()->CancelCombatRoute();
 		if (bOwnsFocus) Enemy->GetDeckCombatComponent()->ReleaseFocus();

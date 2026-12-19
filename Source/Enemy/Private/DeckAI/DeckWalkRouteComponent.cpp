@@ -1,4 +1,5 @@
 #include "DeckAI/DeckWalkRouteComponent.h"
+#include "DeckAI/DeckContactProbe.h"
 #include "Movement/SWMovementBase.h"
 
 #include "DeckAI/DeckWalkAreaComponent.h"
@@ -30,6 +31,7 @@ UDeckWalkAreaComponent* UDeckWalkRouteComponent::GetArea() const
 }
 void UDeckWalkRouteComponent::ClearGoal()
 {
+	SWDeckContact::Sample(GetOwner(), TEXT("Route.Clear"));
 	++RouteGeneration; bHasPendingImpact = false;
 	bHasGoal = false;
 	TargetActor.Reset(); bTrackTarget = false;
@@ -42,6 +44,7 @@ void UDeckWalkRouteComponent::AcceptPath(TArray<FDeckWalkLocation>&& Path)
 	++RouteGeneration; bHasPendingImpact = false;
 	LocalPath = MoveTemp(Path);
 	LocalGoal = LocalPath.Last();
+	SWDeckContact::Sample(GetOwner(), TEXT("Route.Accept"));
 	PathCursor = 0;
 	ElapsedTime = TimeSinceProgress = EstimatedMoveTime = 0.0f;
 	ProgressDistance = TNumericLimits<float>::Max();
@@ -275,6 +278,7 @@ EDeckWalkRouteTick UDeckWalkRouteComponent::BlockRoute(const FHitResult& Hit,
 	const FDeckWalkLocation& Current, const FVector& LocalDirection, EDeckWalkBlockReason Reason)
 {
 	const UDeckWalkAreaComponent* Area = GetArea();
+	SWDeckContact::Sample(GetOwner(), TEXT("Route.Block"), &Hit, LocalDirection, int32(Reason));
 	FBlockedMove Move; Move.Goal = LocalGoal; Move.ContactSurface = Current.SurfaceId;
 	Move.Blocker = Hit.GetComponent(); Move.bHadBlocker = Move.Blocker.IsValid();
 	if (Move.bHadBlocker) Move.LocalBlockerOrigin = Area->ToLocal(Move.Blocker->GetComponentLocation());

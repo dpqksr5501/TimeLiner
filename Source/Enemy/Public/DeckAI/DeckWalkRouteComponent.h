@@ -37,6 +37,7 @@ public:
 	bool BeginGoalSelection();
 	void RecordGoalSelectionFailure();
 	bool IsGoalSelectionDelayed() const;
+	uint32 GetRouteGeneration() const { return RouteGeneration; }
 	bool HasPendingMovementBlock() const { return bHasPendingImpact && PendingImpactGeneration == RouteGeneration; }
 	bool IsGoalRecentlyBlocked(const FDeckWalkLocation& Goal) const;
 	bool IsTraversalAllowed(const FDeckWalkLocation& From, const FDeckWalkLocation& To) const { return CanTraverse(From, To); }

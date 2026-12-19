@@ -11,6 +11,7 @@
 #include "DeckAI/DeckRangedEnemy.h"
 #include "DeckAI/DeckWalkAreaComponent.h"
 #include "DeckAI/DeckWalkRouteComponent.h"
+#include "DeckAI/DeckContactProbe.h"
 #include "DeckAI/DeckWaypointMovementInterface.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "ShipAI/EnemyShip.h"
@@ -27,6 +28,7 @@ namespace
 	void StopDeckMove(UBehaviorTreeComponent& OwnerComp, ABaseEnemy* Enemy, bool bReached)
 	{
 		UDeckWalkRouteComponent* Route = Enemy ? Enemy->FindComponentByClass<UDeckWalkRouteComponent>() : nullptr;
+		SWDeckContact::Sample(Enemy, TEXT("Approach.Cleanup"), nullptr, FVector::ZeroVector, bReached);
 		if (Route) Route->StopWalkingMovement();
 		if (IDeckWaypointMovementInterface* Mover = Cast<IDeckWaypointMovementInterface>(Enemy))
 		{
@@ -54,8 +56,10 @@ EBTNodeResult::Type UBTT_MoveToDeckWaypoint::ExecuteTask(UBehaviorTreeComponent&
 	AEnemyShip* Ship = Mover ? Mover->GetDeckHostShip() : nullptr;
 	UDeckWalkAreaComponent* Area = Ship ? Ship->GetDeckWalkAreaComponent() : nullptr;
 	UDeckWalkRouteComponent* Route = Enemy ? Enemy->FindComponentByClass<UDeckWalkRouteComponent>() : nullptr;
+	SWDeckContact::Sample(Enemy, TEXT("Approach.Execute"));
 	if (bStopWhenAttackReady && AttackReady(OwnerComp, Cast<ADeckEnemy>(Enemy)))
 	{
+		SWDeckContact::Sample(Enemy, TEXT("Approach.ExecuteReady"));
 		StopDeckMove(OwnerComp, Enemy, true);
 		return EBTNodeResult::Succeeded;
 	}
@@ -69,6 +73,7 @@ EBTNodeResult::Type UBTT_MoveToDeckWaypoint::ExecuteTask(UBehaviorTreeComponent&
 	SWMovementBase::Set(*Enemy, Area->GetMovementBase(*Enemy));
 	Enemy->SetBaseMovementSpeed(MoveSpeed);
 	Enemy->GetCharacterMovement()->BrakingDecelerationWalking = BrakingDeceleration;
+	SWDeckContact::Sample(Enemy, TEXT("Approach.Started"));
 	return EBTNodeResult::InProgress;
 }
 void UBTT_MoveToDeckWaypoint::TickTask(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory, float DeltaSeconds)
@@ -78,6 +83,7 @@ void UBTT_MoveToDeckWaypoint::TickTask(UBehaviorTreeComponent& OwnerComp, uint8*
 	ADeckEnemy* Deck = Cast<ADeckEnemy>(Enemy);
 	UDeckWalkRouteComponent* Route = Enemy ? Enemy->FindComponentByClass<UDeckWalkRouteComponent>() : nullptr;
 	const bool bReady = bStopWhenAttackReady && AttackReady(OwnerComp, Deck);
+	SWDeckContact::Sample(Enemy, bReady ? TEXT("Approach.AttackReady") : TEXT("Approach.Tick"));
 	FDeckMoveMemory& Memory = *reinterpret_cast<FDeckMoveMemory*>(NodeMemory);
 	if (Memory.bRetryInvestigation && !bReady)
 	{
@@ -113,6 +119,7 @@ void UBTT_MoveToDeckWaypoint::TickTask(UBehaviorTreeComponent& OwnerComp, uint8*
 	const EDeckWalkRouteTick Result = bReady ? EDeckWalkRouteTick::Reached
 		: (Mover && Mover->CanMoveOnDeck() && Route ? Route->TickRoute(DeltaSeconds, AcceptanceRadius,
 			ProgressTimeout, MaximumMoveTime, MoveSpeed, MinimumProgressDistance) : EDeckWalkRouteTick::Failed);
+	SWDeckContact::Sample(Enemy, TEXT("Approach.Result"), nullptr, FVector::ZeroVector, int32(Result));
 	if (Result == EDeckWalkRouteTick::Moving) return;
 	if (Result == EDeckWalkRouteTick::Blocked && Deck && Memory.InvestigationRetries < 3)
 	{

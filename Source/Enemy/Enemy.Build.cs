@@ -44,6 +44,11 @@ public class Enemy: ModuleRules
             "Enemy/Public/UI"
         });
 
+        if (Target.bBuildEditor || Target.Configuration == UnrealTargetConfiguration.Development)
+        {
+            PrivateDependencyModuleNames.Add("Mover");
+        }
+
         if (Target.bBuildEditor)
         {
             PrivateDependencyModuleNames.AddRange(new string[] {
