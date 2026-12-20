@@ -2,6 +2,7 @@
 
 
 #include "BaseEnemy.h"
+#include "EnemyCharacterMovementComponent.h"
 #include "Engine/GameInstance.h"
 #include "Components/SWFoleyComponent.h"
 #include "Audio/SWFoleyAudioProfile.h"
@@ -170,7 +171,8 @@ bool ABaseEnemy::CompareRoomDomain(const FSWRoomDomainPart& Expected, const FSWR
 	return FSWRoomStructCodec::Compare<FSWRoomEnemyState>(Expected, Actual, TimeToleranceSeconds, OutFields);
 }
 
-ABaseEnemy::ABaseEnemy(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
+ABaseEnemy::ABaseEnemy(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer.SetDefaultSubobjectClass<UEnemyCharacterMovementComponent>(ACharacter::CharacterMovementComponentName))
 {
 	auto* Foley = CreateDefaultSubobject<USWFoleyComponent>(TEXT("Foley"));
 	Foley->ProfileOverride = TSoftObjectPtr<USWFoleyAudioProfile>(FSoftObjectPath(

@@ -7,6 +7,14 @@
 #include "Ship.h"
 #include "SwimmingComponent.h"
 #include "BasePlayer.h"
+#include "BaseGameplayTags.h"
+#include "AbilitySystemComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "DefaultMovementSet/CharacterMoverComponent.h"
+#include "DefaultMovementSet/Settings/CommonLegacyMovementSettings.h"
+#include "MoveLibrary/FloorQueryUtils.h"
+#include "MoveLibrary/BasedMovementUtils.h"
+#include "MoveLibrary/MoverBlackboard.h"
 #include "Components/BaseHealthComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "HAL/PlatformTime.h"
@@ -276,10 +284,227 @@ void USWCharacterMovementComponent::TickComponent(float DeltaTime, ELevelTick Ti
 	}
 }
 
+bool USWCharacterMovementComponent::CanSeparateFromEnemy(ACharacter& Enemy) const
+{
+	const auto* Player = Cast<ABasePlayer>(CharacterOwner);
+	const auto* Other = Cast<ABaseCharacter>(&Enemy);
+	if (!IsValid(Player) || !Player->HasAuthority() || !IsValid(Other) || !Other->IsEnemyCharacterForEffects()
+		|| Player->IsMountedForDamage() || IsDeadPlayerMovement(Player))
+	{
+		return false;
+	}
+	const auto CanSeparate = [](const ABaseCharacter& Character)
+	{
+		const auto* Move = Character.GetCharacterMovement();
+		const auto* Body = Character.GetCapsuleComponent();
+		const auto* ASC = Character.GetAbilitySystemComponent();
+		return Character.GetActorEnableCollision() && IsValid(Body) && Body->IsRegistered()
+			&& IsValid(Move) && Move->MovementMode == MOVE_Walking && Move->UpdatedComponent == Body
+			&& Body->IsQueryCollisionEnabled() && !Body->IsSimulatingPhysics()
+			&& !Move->HasAnimRootMotion() && !Move->HasRootMotionSources()
+			&& !(ASC && (ASC->HasMatchingGameplayTag(State_Attacking) || ASC->HasMatchingGameplayTag(State_Damaged)
+				|| ASC->HasMatchingGameplayTag(State_Status_Knockback) || ASC->HasMatchingGameplayTag(State_Boss_Busy)
+				|| ASC->HasMatchingGameplayTag(State_Control_MovementBlocked) || ASC->HasMatchingGameplayTag(State_Status_Stun)));
+	};
+	const auto* Health = Other->FindComponentByClass<UBaseHealthComponent>();
+	if ((Health && Health->IsDead()) || !CanSeparate(*Player) || !CanSeparate(*Other))
+	{
+		return false;
+	}
+	auto* Mover = Player->GetLocomotionMover();
+	const auto* Body = Player->GetCapsuleComponent();
+	auto* Obstacle = Enemy.GetCapsuleComponent();
+	return Body->GetCollisionResponseToComponent(Obstacle) == ECR_Block
+		&& (bMoverDrivesMovement ? (IsValid(Mover) && Mover->IsRegistered() && Mover->GetUpdatedComponent() == Body
+			&& Mover->GetSyncState().MovementMode == DefaultModeNames::Walking && !Mover->GetSyncState().LayeredMoves.HasAnyMoves())
+			: IsComponentTickEnabled());
+}
+
+bool USWCharacterMovementComponent::CanFollowShipPastPlayer(
+	ACharacter& Enemy, const FVector& EnemyStart, const FVector& EnemyTarget) const
+{
+	if (!CanSeparateFromEnemy(Enemy))
+	{
+		return false;
+	}
+	auto* Mover = bMoverDrivesMovement ? CastChecked<ABasePlayer>(CharacterOwner)->GetLocomotionMover() : nullptr;
+	auto* PlayerBase = Mover ? Mover->GetMovementBase() : Cast<UPrimitiveComponent>(CharacterOwner->GetMovementBaseObject());
+	const auto* EnemyBase = Cast<UPrimitiveComponent>(Enemy.GetMovementBaseObject());
+	if (!IsValid(PlayerBase) || !IsValid(EnemyBase) || !PlayerBase->IsRegistered() || !EnemyBase->IsRegistered()
+		|| !Cast<AShip>(PlayerBase->GetOwner()) || PlayerBase->GetOwner() != EnemyBase->GetOwner())
+	{
+		return false;
+	}
+
+	const auto* Body = CharacterOwner->GetCapsuleComponent();
+	const auto* Obstacle = Enemy.GetCapsuleComponent();
+	const FVector Start = Body->GetComponentLocation();
+	FVector Target;
+	if (Mover)
+	{
+		// Same contact transform as ApplyMovementBaseChange, even if the player's late tick already ran.
+		FRelativeBaseInfo Info;
+		const auto* Blackboard = Mover->GetSimBlackboard();
+		if (!Blackboard || !Blackboard->TryGet(CommonBlackboard::LastFoundDynamicMovementBase, Info)
+			|| Info.MovementBase.Get() != PlayerBase || !Info.HasRelativeInfo()
+			|| !UBasedMovementUtils::TransformBasedLocationToWorld(PlayerBase, Info.BoneName, Info.ContactLocalPosition, Target))
+		{
+			return false;
+		}
+		Target += Info.WorldspaceOffsetFromContactPos;
+	}
+	else
+	{
+		if (!CharacterOwner->GetBasedMovement().BoneName.IsNone() || !OldBaseQuat.IsNormalized() || HasCustomGravity())
+		{
+			return false;
+		}
+		const FVector FeetOffset = FVector::UpVector * Body->GetScaledCapsuleHalfHeight();
+		const FVector LocalFeet = OldBaseQuat.UnrotateVector(Start - FeetOffset - OldBaseLocation);
+		Target = PlayerBase->GetComponentQuat().RotateVector(LocalFeet) + PlayerBase->GetComponentLocation() + FeetOffset;
+	}
+	const double RadiusSum = Body->GetScaledCapsuleRadius() + Obstacle->GetScaledCapsuleRadius();
+	const FVector RelativeEnd = Target - EnemyTarget;
+	if (Target.ContainsNaN() || FVector::DistSquared(Start, Target) > FMath::Square(100.)
+		|| RelativeEnd.Size2D() < RadiusSum - 1. || FVector2D(Start - EnemyStart).Dot(FVector2D(RelativeEnd)) <= 0.)
+	{
+		return false;
+	}
+	if (Target.Equals(Start, UE_KINDA_SMALL_NUMBER))
+	{
+		return true;
+	}
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(PlayerShipFollow), false, CharacterOwner);
+	FCollisionResponseParams Response;
+	Body->InitSweepCollisionParams(Query, Response);
+	Query.AddIgnoredComponent(PlayerBase);
+	Query.AddIgnoredComponent(Obstacle);
+	return !GetWorld()->SweepTestByChannel(Start, Target, Body->GetComponentQuat(),
+		Body->GetCollisionObjectType(), Body->GetCollisionShape(), Query, Response);
+}
+
+bool USWCharacterMovementComponent::FindEnemySeparation(ACharacter& Enemy, FVector& Destination, FFloorCheckResult* MoverFloor) const
+{
+	if (!CanSeparateFromEnemy(Enemy))
+	{
+		return false;
+	}
+
+	const auto* Player = CastChecked<ABasePlayer>(CharacterOwner);
+	auto* Mover = Player->GetLocomotionMover();
+	const auto* Body = Player->GetCapsuleComponent();
+	const auto* Obstacle = Enemy.GetCapsuleComponent();
+	const FVector Start = Body->GetComponentLocation();
+	const FVector Offset = Start - Obstacle->GetComponentLocation();
+	const double Depth = Body->GetScaledCapsuleRadius() + Obstacle->GetScaledCapsuleRadius() - Offset.Size2D();
+	// Only side contacts along the straight sections of the two capsules.
+	if (Depth <= 0. || Depth > 0.25 * FMath::Min(Body->GetScaledCapsuleRadius(), Obstacle->GetScaledCapsuleRadius())
+		|| FMath::Abs(Offset.Z) > Body->GetScaledCapsuleHalfHeight_WithoutHemisphere()
+			+ Obstacle->GetScaledCapsuleHalfHeight_WithoutHemisphere())
+	{
+		return false;
+	}
+	Destination = Start + Offset.GetSafeNormal2D() * (Depth + 0.25);
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(PlayerEnemySeparation), false, Player);
+	FCollisionResponseParams Response;
+	Body->InitSweepCollisionParams(Query, Response);
+	const auto Channel = Body->GetCollisionObjectType();
+	const FCollisionShape Shape = Body->GetCollisionShape();
+	UWorld* World = GetWorld();
+	if (World->OverlapBlockingTestByChannel(Destination, Body->GetComponentQuat(), Channel, Shape, Query, Response))
+	{
+		return false;
+	}
+	// Ignore only the initial overlap during the outward sweep. Require support under the new center.
+	Query.AddIgnoredComponent(Obstacle);
+	FHitResult Floor;
+	if (World->SweepTestByChannel(Start, Destination, Body->GetComponentQuat(), Channel, Shape, Query, Response))
+	{
+		return false;
+	}
+	if (!World->LineTraceSingleByChannel(Floor, Destination,
+			Destination - FVector::UpVector * (Body->GetScaledCapsuleHalfHeight() + MaxStepHeight), Channel, Query, Response)
+		|| !IsWalkable(Floor))
+	{
+		return false;
+	}
+	// Ships are Pawns. Runtime collision overrides can rename the current deck profile to Custom.
+	if (const APawn* Support = Cast<APawn>(Floor.GetActor()))
+	{
+		const auto* PlayerBase = bMoverDrivesMovement ? Mover->GetMovementBase() : Cast<UPrimitiveComponent>(Player->GetMovementBaseObject());
+		const auto* EnemyBase = Cast<UPrimitiveComponent>(Enemy.GetMovementBaseObject());
+		const auto* Deck = Floor.GetComponent();
+		if (!Support->IsA<AShip>() || !IsValid(PlayerBase) || PlayerBase->GetOwner() != Support
+			|| !IsValid(EnemyBase) || EnemyBase->GetOwner() != Support || !IsValid(Deck)
+			|| (Deck != PlayerBase && Deck->GetCollisionProfileName() != TEXT("ShipDeck")))
+		{
+			return false;
+		}
+	}
+	if (!bMoverDrivesMovement)
+	{
+		return true;
+	}
+	// Check walking support when queuing the separation and again at consumption.
+	const auto* Settings = Mover->FindSharedSettings<UCommonLegacyMovementSettings>();
+	if (!Settings)
+	{
+		return false;
+	}
+	FFloorCheckSettings Check;
+	Check.FloorSweepDistance = Settings->FloorSweepDistance;
+	Check.MaxWalkSlopeCosine = Settings->MaxWalkSlopeCosine;
+	Check.bUseFlatBaseForFloorChecks = Settings->bUseFlatBaseForFloorChecks;
+	Check.PerchRadiusThreshold = Settings->PerchRadiusThreshold;
+	FFloorCheckResult Preview;
+	FFloorCheckResult& Result = MoverFloor ? *MoverFloor : Preview;
+	UFloorQueryUtils::FindFloor(FMovingComponentSet(Mover), Check, Destination, Result);
+	return Result.IsWalkableFloor();
+}
+
+bool USWCharacterMovementComponent::RequestEnemySeparation(ACharacter& Enemy)
+{
+	FVector Destination;
+	if (!FindEnemySeparation(Enemy, Destination, nullptr))
+	{
+		if (PendingSeparationEnemy.Get() == &Enemy)
+		{
+			PendingSeparationEnemy.Reset();
+		}
+		return false;
+	}
+	if (PendingSeparationEnemy.Get() == &Enemy && GFrameCounter - SeparationRequestFrame <= 2)
+	{
+		if (GFrameCounter - SeparationRequestFrame <= 1)
+		{
+			return true;
+		}
+		// Drop the expired request. Later contacts may request separation again.
+		PendingSeparationEnemy.Reset();
+		return false;
+	}
+	PendingSeparationEnemy = &Enemy;
+	SeparationRequestFrame = GFrameCounter;
+	return true;
+}
+
+bool USWCharacterMovementComponent::ConsumeEnemySeparation(FVector& Destination, FFloorCheckResult* MoverFloor)
+{
+	ACharacter* Enemy = PendingSeparationEnemy.Get();
+	PendingSeparationEnemy.Reset();
+	return Enemy && GFrameCounter - SeparationRequestFrame <= 1 && FindEnemySeparation(*Enemy, Destination, MoverFloor);
+}
+
 void USWCharacterMovementComponent::PerformMovement(float DeltaTime)
 {
 	if (!bMoverDrivesMovement)
 	{
+		FVector Destination;
+		if (ConsumeEnemySeparation(Destination))
+		{
+			UpdatedComponent->SetWorldLocation(Destination, false, nullptr, ETeleportType::TeleportPhysics);
+			bForceNextFloorCheck = true;
+		}
 		Super::PerformMovement(DeltaTime);
 	}
 }

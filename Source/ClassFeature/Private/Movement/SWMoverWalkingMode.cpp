@@ -1,6 +1,7 @@
 #include "Movement/SWMoverWalkingMode.h"
 
 #include "BasePlayer.h"
+#include "SWCharacterMovementComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SceneComponent.h"
 #include "DefaultMovementSet/Modes/FallingMode.h"
@@ -413,6 +414,31 @@ void USWMoverWalkingMode::SimulationTick_Implementation(const FSimulationTickPar
 	if (!Mover || !Capsule || !Blackboard || !OutputSync || !Capsule->GetWorld())
 	{
 		return;
+	}
+
+	// Also run on static floors and idle frames. Preserve the solver's velocity, excluding depenetration.
+	auto* Player = Cast<ABasePlayer>(Capsule->GetOwner());
+	auto* Legacy = Player ? Cast<USWCharacterMovementComponent>(Player->GetCharacterMovement()) : nullptr;
+	FVector Destination;
+	FFloorCheckResult NewFloor;
+	if (Legacy && Legacy->ConsumeEnemySeparation(Destination, &NewFloor))
+	{
+		Capsule->SetWorldLocation(Destination, false, nullptr, ETeleportType::TeleportPhysics);
+		Blackboard->Set(CommonBlackboard::LastFloorResult, NewFloor);
+		FRelativeBaseInfo BaseInfo;
+		if (UBasedMovementUtils::IsADynamicBase(NewFloor.HitResult.GetComponent()))
+		{
+			BaseInfo.SetFromFloorResult(NewFloor, Destination, Mover->GetUpDirection());
+			Blackboard->Set(CommonBlackboard::LastFoundDynamicMovementBase, BaseInfo);
+		}
+		else
+		{
+			Blackboard->Invalidate(CommonBlackboard::LastFoundDynamicMovementBase);
+		}
+		OutputSync->SetTransforms_WorldSpace(Destination, OutputSync->GetOrientation_WorldSpace(),
+			OutputSync->GetVelocity_WorldSpace(), OutputSync->GetAngularVelocityDegrees_WorldSpace(),
+			BaseInfo.MovementBase.Get(), BaseInfo.BoneName);
+		Capsule->ComponentVelocity = OutputSync->GetVelocity_WorldSpace();
 	}
 
 	// Dynamic thin surfaces (such as moving ship decks) can leave a penetrating capsule

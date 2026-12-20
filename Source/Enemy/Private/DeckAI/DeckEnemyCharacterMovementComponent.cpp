@@ -2,6 +2,43 @@
 #include "DeckAI/DeckContactProbe.h"
 #include "DeckAI/DeckWalkRouteComponent.h"
 #include "GameFramework/Character.h"
+#include "Components/CapsuleComponent.h"
+#include "SWCharacterMovementComponent.h"
+
+void UDeckEnemyCharacterMovementComponent::OnUnableToFollowBaseMove(
+	const FVector& DeltaPosition, const FVector& OldLocation, const FHitResult& Hit)
+{
+	Super::OnUnableToFollowBaseMove(DeltaPosition, OldLocation, Hit);
+	if (!IsValid(UpdatedPrimitive) || !CharacterOwner || !CharacterOwner->HasAuthority()) return;
+
+	const FVector Start = UpdatedPrimitive->GetComponentLocation();
+	const FVector Target = OldLocation + DeltaPosition;
+	const FVector Remaining = Target - Start;
+	SWDeckContact::Sample(CharacterOwner, TEXT("Base.Blocked"), &Hit, Remaining);
+	auto* Movement = GetBlockingPlayerMovement(Hit);
+	if (!Movement || DeltaPosition.SizeSquared() > FMath::Square(100.) || Remaining.Dot(DeltaPosition) <= 0.
+		|| !Movement->CanFollowShipPastPlayer(*CharacterOwner, OldLocation, Target))
+	{
+		return;
+	}
+
+	// The two base updates can run in either order. Exclude only the stale capsule for this sweep.
+	UPrimitiveComponent* Body = UpdatedPrimitive;
+	UPrimitiveComponent* Blocker = Hit.GetComponent();
+	const bool bAlreadyIgnored = Body->GetMoveIgnoreComponents().Contains(Blocker);
+	if (!bAlreadyIgnored) Body->IgnoreComponentWhenMoving(Blocker, true);
+	FHitResult RetryHit(1.f);
+	MoveUpdatedComponent(Remaining, Body->GetComponentQuat(), true, &RetryHit);
+	if (!bAlreadyIgnored && IsValid(Body)) Body->IgnoreComponentWhenMoving(Blocker, false);
+	if (!IsValid(Body) || !CharacterOwner) return;
+
+	const FVector End = Body->GetComponentLocation();
+	SWDeckContact::Sample(CharacterOwner, TEXT("Base.Retry"), &Hit, End - Start);
+	if (RetryHit.bBlockingHit)
+	{
+		SWDeckContact::Sample(CharacterOwner, TEXT("Base.RetryBlocked"), &RetryHit, Target - End);
+	}
+}
 
 void UDeckEnemyCharacterMovementComponent::HandleImpact(const FHitResult& Hit, float TimeSlice, const FVector& MoveDelta)
 {
@@ -19,7 +56,7 @@ FVector UDeckEnemyCharacterMovementComponent::GetPenetrationAdjustment(const FHi
 	{
 		Route->ObserveMovementImpact(Hit, FVector::ZeroVector);
 		FVector SafeAdjustment;
-		if (Route->TryGetSafePenetrationAdjustment(Hit, SafeAdjustment))
+		if (!IsPlayerCapsulePenetration(Hit) && Route->TryGetSafePenetrationAdjustment(Hit, SafeAdjustment))
 		{
 			SWDeckContact::Sample(CharacterOwner, TEXT("Adjustment.Safe"), &Hit, SafeAdjustment);
 			return SafeAdjustment;

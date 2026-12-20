@@ -6,6 +6,7 @@
 
 enum class ESwimMovementState : uint8;
 struct FSwimPredictionState;
+struct FFloorCheckResult;
 class AShip;
 
 struct FCharacterNetworkMoveData_SWCharacter final : public FCharacterNetworkMoveData
@@ -49,6 +50,9 @@ public:
 	void SetSwimmingVerticalInput(bool bDiveHeld, bool bAscendHeld);
 
 	void UseMoverAsMovementOwner();
+	bool RequestEnemySeparation(ACharacter& Enemy);
+	bool CanFollowShipPastPlayer(ACharacter& Enemy, const FVector& EnemyStart, const FVector& EnemyTarget) const;
+	bool ConsumeEnemySeparation(FVector& Destination, FFloorCheckResult* MoverFloor = nullptr);
 	virtual void SetComponentTickEnabled(bool bEnabled) override;
 	void MirrorMoverState(EMovementMode Mode, const FVector& InVelocity, const FFindFloorResult& Floor,
 		UPrimitiveComponent* Base, FName BaseBone, uint8 CustomMode = 0);
@@ -135,6 +139,7 @@ protected:
 
 private:
 	friend class FSurfaceWavePredictionResetTest;
+	friend class FEnemyPlayerCollisionRecovery;
 	void ResetSurfaceWavePrediction(const TCHAR* Reason);
 	double LastSwimMoveDiagnosticTime = -1.0;
 	uint32 SwimCorrectionDiagnosticCount = 0;
@@ -158,6 +163,10 @@ private:
 	FVector HitReactionRootMotionDirection = FVector::ZeroVector;
 	bool bRedirectHitReactionRootMotion = false;
 	bool bMoverDrivesMovement = false;
+	bool CanSeparateFromEnemy(ACharacter& Enemy) const;
+	bool FindEnemySeparation(ACharacter& Enemy, FVector& Destination, FFloorCheckResult* MoverFloor) const;
+	TWeakObjectPtr<ACharacter> PendingSeparationEnemy;
+	uint64 SeparationRequestFrame = 0;
 	FCharacterNetworkMoveDataContainer_SWCharacter SWMoveDataContainer;
 	bool bHasActiveSurfaceWaveServerTime = false;
 	double ActiveSurfaceWaveServerTimeSeconds = 0.0;
