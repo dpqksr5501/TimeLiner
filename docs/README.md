@@ -14,6 +14,7 @@
 
 | 내용 | 문서 |
 | --- | --- |
+| 플레이어 접촉 시 AI 밀림 예외 제거 | [적용 내용과 검증 결과](Player_AI_Collision_Prevention_Plan.md) · [1차 구현과 실측 기록](Player_AI_Collision_Plan.md) |
 | 총잡이 보스 전체 구현 순서·에셋·검증 기준 (2026-10-31 재작성) | [총잡이 보스 전체 계획](../Planning/Gunner_Boss_Full_Implementation_Plan_2026-10-30.md) |
 | BP_T1Boss_Enemy 전용 에셋 연결·직접 넣을 자산 | [T1 총잡이 구현 및 수동 작업](T1Boss_Gunner_Implementation_and_Assets.md) |
 | 총잡이 발사 원통·Niagara 조절 및 갑판 적 Focus | [발사 효과와 갑판 Focus](Gunner_Shot_Cylinder_Niagara_and_Deck_Focus.md) |
