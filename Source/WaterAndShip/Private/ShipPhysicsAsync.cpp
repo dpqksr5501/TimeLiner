@@ -1,4 +1,4 @@
-#include "ShipPhysicsAsync.h"
+﻿#include "ShipPhysicsAsync.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ShipRollStabilization.h"
 #include "Chaos/PhysicsObjectInternalInterface.h"
@@ -143,8 +143,9 @@ void FShipPhysicsAsync::OnPhysicsObjectUnregistered_Internal(Chaos::FConstPhysic
 
 void FShipPhysicsAsync::BuildInput_Internal(FNetInputShip& Input) const
 {
-	Input.MovementInput = MovementInput_Internal;
-	Input.SteeringInput = SteeringInput_Internal;
+	const bool bHelmInputBlocked = IsHelmInputBlocked_Internal();
+	Input.MovementInput = bHelmInputBlocked ? 0.0f : MovementInput_Internal;
+	Input.SteeringInput = bHelmInputBlocked ? 0.0f : SteeringInput_Internal;
 	Input.ExternalAcceleration = ExternalAcceleration_Internal;
 	Input.BlastAcceleration = BlastAcceleration_Internal;
 	Input.BlastApplicationPointLocal = BlastApplicationPointLocal_Internal;
@@ -235,6 +236,23 @@ void FShipPhysicsAsync::ApplyState_Internal(const FNetStatePhysicsShip& State)
 	}
 }
 
+void FShipPhysicsAsync::ConsumeHelmInput_Internal(const FAsyncInputShip& AsyncInput)
+{
+	// Remote drivers supply throttle and steering through Network Physics history.
+	if (AsyncInput.bHasLocalController)
+	{
+		MovementInput_Internal = AsyncInput.MovementInput;
+		SteeringInput_Internal = AsyncInput.SteeringInput;
+	}
+
+	if (AsyncInput.bApplyAuthoritativeAISafety || AsyncInput.bHasLocalController)
+	{
+		bAnchorDropped_Internal = AsyncInput.bIsAnchorDropped;
+		CachedAnchorOriginXY = AsyncInput.AnchorOriginXY;
+		bPropulsionSuppressed_Internal = AsyncInput.bSuppressPropulsion;
+	}
+}
+
 void FShipPhysicsAsync::ProcessInputs_Internal(int32 PhysicsStep)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SW_Ship_AsyncPhysics);
@@ -250,13 +268,7 @@ void FShipPhysicsAsync::ProcessInputs_Internal(int32 PhysicsStep)
 			if (AsyncInput)
 			{
 				bQueryDiagnostics_Internal = AsyncInput->bQueryDiagnostics;
-				// 로컬 컨트롤러가 있는 피어(로컬 조종사)만 WASD 조종력을 직접 덮어씀.
-				// 서버 및 다른 관망 클라이언트는 네트워크 입력 패킷(ApplyInput_Internal)으로 수신된 조종력을 그대로 보존.
-				if (AsyncInput->bHasLocalController)
-				{
-					MovementInput_Internal = AsyncInput->MovementInput;
-					SteeringInput_Internal = AsyncInput->SteeringInput;
-				}
+				ConsumeHelmInput_Internal(*AsyncInput);
 				// Gameplay-authored forces are authoritative and must also
 				// reach server-controlled AI ships, which have no local controller.
 				if (AsyncInput->bApplyAuthoritativeExternalAcceleration)
@@ -274,13 +286,6 @@ void FShipPhysicsAsync::ProcessInputs_Internal(int32 PhysicsStep)
 					bAuthoritativeBuoyancyWriter_Internal = true;
 				}
 
-				// Observers consume the server's historical anchor/brake input. Do not
-				// overwrite it with current replicated GT state before a physics step.
-				if (AsyncInput->bApplyAuthoritativeAISafety || AsyncInput->bHasLocalController)
-				{
-					bAnchorDropped_Internal = AsyncInput->bIsAnchorDropped;
-					CachedAnchorOriginXY = AsyncInput->AnchorOriginXY;
-				}
 				if (AsyncInput->bApplyAuthoritativeAISafety)
 				{
 					AISafety_Internal = AsyncInput->AISafety;
@@ -467,12 +472,15 @@ void FShipPhysicsAsync::ProcessInputs_Internal(int32 PhysicsStep)
 		ParticleHandle->AddTorque(RollAxis * AngularAcceleration * RollInertia);
 	}
 
-	// 4. 닻(Anchor) 수평 평면 스프링-댐퍼 저항 적용 (Z축 파도/부력에는 무영향)
-	if (bAnchorDropped_Internal)
+	if (IsHelmInputBlocked_Internal())
 	{
 		MovementInput_Internal = 0.0f;
 		SteeringInput_Internal = 0.0f;
+	}
 
+	// 4. 닻(Anchor) 수평 평면 스프링-댐퍼 저항 적용 (Z축 파도/부력에는 무영향)
+	if (bAnchorDropped_Internal)
+	{
 		const FVector CurrentVelocity = ParticleHandle->GetV();
 		const FVector PlanarVelocity = FVector(CurrentVelocity.X, CurrentVelocity.Y, 0.0f);
 
@@ -500,8 +508,8 @@ void FShipPhysicsAsync::ProcessInputs_Internal(int32 PhysicsStep)
 		ParticleHandle->AddForce(TotalAnchorForce);
 	}
 
-	// 5. WASD 조작 물리 추진력 적용 (닻이 내려져 있지 않을 때만 적용)
-	if (!bAnchorDropped_Internal && (FMath::Abs(MovementInput_Internal) > KINDA_SMALL_NUMBER || FMath::Abs(SteeringInput_Internal) > KINDA_SMALL_NUMBER))
+	// 5. Apply helm propulsion after the anchor and suppression checks.
+	if (FMath::Abs(MovementInput_Internal) > KINDA_SMALL_NUMBER || FMath::Abs(SteeringInput_Internal) > KINDA_SMALL_NUMBER)
 	{
 		// 전진 힘
 		if (FMath::Abs(MovementInput_Internal) > KINDA_SMALL_NUMBER)

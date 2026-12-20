@@ -1,8 +1,9 @@
-// Fill out your copyright notice in the Description page of Project Settings.
+﻿// Fill out your copyright notice in the Description page of Project Settings.
 
 
 #include "BaseEnemy.h"
 #include "EnemyCharacterMovementComponent.h"
+#include "SinglePlayer/SWSinglePlayerObjectiveSubsystem.h"
 #include "Engine/GameInstance.h"
 #include "Components/SWFoleyComponent.h"
 #include "Audio/SWFoleyAudioProfile.h"
@@ -182,7 +183,7 @@ ABaseEnemy::ABaseEnemy(const FObjectInitializer& ObjectInitializer)
 	Foley->bDetectWaterWithoutSwimming = true;
 	CreateDefaultSubobject<USWRoomSnapshotComponent>(TEXT("RoomSnapshot"));
 	PrimaryActorTick.bCanEverTick = true;
-	
+
 	bReplicates = true;
 	SetReplicateMovement(true);
 	bAlwaysRelevant = false;
@@ -191,7 +192,7 @@ ABaseEnemy::ABaseEnemy(const FObjectInitializer& ObjectInitializer)
 	SetNetUpdateFrequency(30.0f);
 	SetMinNetUpdateFrequency(5.0f);
 	SetNetCullDistanceSquared(FMath::Square(15000.0f));
-	
+
 	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
 
 	// Prevent player camera boom from clipping / zooming against enemies
@@ -203,13 +204,13 @@ ABaseEnemy::ABaseEnemy(const FObjectInitializer& ObjectInitializer)
 	{
 		MeshComp->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 	}
-	
+
 	// ASC
 	AbilitySystemComponent = CreateDefaultSubobject<USWRoomAbilitySystemComponent>(TEXT("AbilitySystemComponent"));
 	AbilitySystemComponent->SetIsReplicated(true);
 	ASCReplicationMode = EGameplayEffectReplicationMode::Minimal;
 	AbilitySystemComponent->SetReplicationMode(ASCReplicationMode);
-	
+
 	// GAS
 	BasicAttributes = CreateDefaultSubobject<UEnemyAttributeSet>(TEXT("BasicAttributeSet"));
 
@@ -323,6 +324,10 @@ void ABaseEnemy::BeginPlay()
 	}
 
 	InitializeEnemyDropData();
+	if (GetNetMode() == NM_Standalone)
+	{
+		GetWorld()->GetSubsystem<USWSinglePlayerObjectiveSubsystem>()->RegisterEnemy(this);
+	}
 }
 
 void ABaseEnemy::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -364,15 +369,15 @@ TArray<FGameplayAbilitySpecHandle> ABaseEnemy::GrantAbilities(TArray<TSubclassOf
 	}
 
 	TArray<FGameplayAbilitySpecHandle> AbilitiesHandles;
-	
+
 	for (TSubclassOf<UGameplayAbility> Ability : AbilitiesToGrant)
 	{
 		if (!Ability)
 			continue;
-		
+
 		FGameplayAbilitySpecHandle SpecHandle= AbilitySystemComponent->GiveAbility(FGameplayAbilitySpec
 			(Ability, 1, -1, this));
-		
+
 		AbilitiesHandles.Add(SpecHandle);
 	}
 

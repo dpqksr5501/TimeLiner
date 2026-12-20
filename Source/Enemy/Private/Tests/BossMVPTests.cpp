@@ -1,4 +1,4 @@
-#if WITH_DEV_AUTOMATION_TESTS
+﻿#if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
 
@@ -394,6 +394,31 @@ bool FBossMVPDefaultsTest::RunTest(const FString& Parameters)
 				BasicAttackSet->SelectAttack(SelectionASC, NAME_None, 0.99f);
 			TestTrue(TEXT("Combo cooldown leaves another configured attack selectable"),
 				DuringComboCooldown && DuringComboCooldown != Combo);
+		}
+		if (!BasicAttackSet->Attacks.IsEmpty())
+		{
+			UBossBasicAttackSet* SelectionSet = NewObject<UBossBasicAttackSet>();
+			FBossBasicAttackEntry& Ordinary = SelectionSet->Attacks.AddDefaulted_GetRef();
+			Ordinary.AttackId = TEXT("Ordinary");
+			Ordinary.AttackMontage = BasicAttackSet->Attacks[0].AttackMontage;
+			FBossBasicAttackEntry& Sweep = SelectionSet->Attacks.AddDefaulted_GetRef();
+			Sweep.AttackId = TEXT("CloseSweep");
+			Sweep.AttackMontage = BasicAttackSet->Attacks[0].AttackMontage;
+			Sweep.CloseRangeFraction = 0.7f;
+			Sweep.IndividualCooldownTag = Cooldown_Boss_BasicAttack_CloseSweep;
+			Sweep.IndividualCooldownDuration = 6.f;
+			const auto SelectedId = [SelectionSet, SelectionASC](FName Previous, float DistanceInRanges)
+			{
+				const auto* Attack = SelectionSet->SelectAttack(SelectionASC, Previous, 0.f, DistanceInRanges);
+				return Attack ? Attack->AttackId : NAME_None;
+			};
+			TestEqual(TEXT("Close sweep is preferred inside the range threshold"), SelectedId(NAME_None, 0.6f), Sweep.AttackId);
+			TestEqual(TEXT("Normal move can start at the edge of melee reach"), SelectedId(NAME_None, 0.9f), FName(TEXT("Ordinary")));
+			TestEqual(TEXT("Close sweep does not repeat while a normal move is available"),
+				SelectedId(Sweep.AttackId, 0.6f), FName(TEXT("Ordinary")));
+			SelectionASC->AddLooseGameplayTag(Cooldown_Boss_BasicAttack_CloseSweep);
+			TestEqual(TEXT("Close sweep cooldown falls back to an ordinary attack"),
+				SelectedId(NAME_None, 0.6f), FName(TEXT("Ordinary")));
 		}
 	}
 

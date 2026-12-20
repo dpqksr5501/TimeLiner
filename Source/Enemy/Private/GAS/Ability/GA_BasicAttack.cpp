@@ -1,4 +1,4 @@
-// Fill out your copyright notice in the Description page of Project Settings.
+﻿// Fill out your copyright notice in the Description page of Project Settings.
 
 
 #include "GAS/Ability/GA_BasicAttack.h"
@@ -426,23 +426,25 @@ void UGA_BasicAttack::AddAttackStateTag()
 {
 	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
 	{
-		ASC->AddLooseGameplayTag(State_Attacking);
+		// GAS already adds and replicates activation-owned tags. Only balance
+		// the extra tags this instance acquired after a successful commit.
+		if (!LooseAttackTags.IsEmpty()) return;
+		if (!ActivationOwnedTags.HasTagExact(State_Attacking)) LooseAttackTags.AddTag(State_Attacking);
 		if (Cast<AShipBossEnemy>(GetAvatarActorFromActorInfo()))
 		{
-			ASC->AddLooseGameplayTag(State_Boss_Busy);
+			if (!ActivationOwnedTags.HasTagExact(State_Boss_Busy)) LooseAttackTags.AddTag(State_Boss_Busy);
 		}
+		ASC->AddLooseGameplayTags(LooseAttackTags);
 	}
 }
 
 
 void UGA_BasicAttack::RemoveAttackStateTag()
 {
+	if (LooseAttackTags.IsEmpty()) return;
+	const FGameplayTagContainer Acquired = MoveTemp(LooseAttackTags);
 	if (UAbilitySystemComponent* ASC = GetAbilitySystemComponentFromActorInfo())
 	{
-		ASC->RemoveLooseGameplayTag(State_Attacking);
-		if (Cast<AShipBossEnemy>(GetAvatarActorFromActorInfo()))
-		{
-			ASC->RemoveLooseGameplayTag(State_Boss_Busy);
-		}
+		ASC->RemoveLooseGameplayTags(Acquired);
 	}
 }

@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "CoreMinimal.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "GunnerAnimationEditorLibrary.generated.h"
@@ -17,6 +17,8 @@ public:
 	static bool ConfigureCombatMontage(UAnimMontage* Montage, UAnimSequence* Aim, UAnimSequence* Fire, float FireDuration = 0.f);
 	UFUNCTION(BlueprintCallable, Category="Animation|Gunner")
 	static bool ConnectCombatSlot(UAnimBlueprint* Blueprint);
+	UFUNCTION(BlueprintCallable, Category="Animation|Gunner")
+	static bool SetGunnerCarryPose(UAnimBlueprint* Blueprint, UAnimSequence* Carry, bool bAuditOnly);
 	UFUNCTION(BlueprintCallable, Category="Animation|Gunner")
 	static bool AuditCombatAssets(UAnimBlueprint* Blueprint, UAnimMontage* Montage);
 };

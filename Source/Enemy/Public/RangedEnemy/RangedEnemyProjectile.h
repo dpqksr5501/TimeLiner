@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "Item/Projectiles/ArrowProjectile.h"
@@ -22,7 +22,14 @@ public:
 	virtual void HandleFlightImpact(const FHitResult& Hit) override;
 	virtual void Tick(float DeltaSeconds) override;
 
+protected:
+	virtual void BeginPlay() override;
+	virtual void OnRep_Instigator() override;
+
 private:
+	void CreateFlightTrail();
+	UPROPERTY() TObjectPtr<UStaticMesh> TrailShape;
+	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Trail;
 	FGuid EnemyShotId;
 	FVector LastDebugPosition = FVector::ZeroVector;
 	uint64 EnemyLaunchFrame = 0;

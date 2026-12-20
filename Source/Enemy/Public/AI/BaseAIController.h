@@ -27,6 +27,7 @@ class ENEMY_API ABaseAIController : public AAIController
 public:
 	ABaseAIController();
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void UpdateControlRotation(float DeltaTime, bool bUpdatePawn = true) override;
 
 	UFUNCTION(BlueprintPure, Category = "Enemy|AI")
 	EEnemyAIState GetEnemyState() const;

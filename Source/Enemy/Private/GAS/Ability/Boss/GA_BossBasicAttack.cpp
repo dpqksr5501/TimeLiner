@@ -1,12 +1,14 @@
-#include "GAS/Ability/Boss/GA_BossBasicAttack.h"
+﻿#include "GAS/Ability/Boss/GA_BossBasicAttack.h"
 
 #include "AbilitySystemComponent.h"
 #include "GASAttributeDamageGameplayEffect.h"
 #include "BaseGameplayTags.h"
 #include "BossAI/BossBasicAttackSet.h"
 #include "BossAI/ShipBossEnemy.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "BaseAttributeSet.h"
 #include "TimerManager.h"
+#include "Weapon/BaseWeaponComponent.h"
 #include "Weapon/WeaponDataAsset.h"
 
 UGA_BossBasicAttack::UGA_BossBasicAttack()
@@ -23,11 +25,17 @@ bool UGA_BossBasicAttack::PrepareAttack(ABaseEnemy* EnemyOwner)
 	SelectedAttackId = NAME_None;
 	const AShipBossEnemy* Boss = Cast<AShipBossEnemy>(EnemyOwner);
 	const UBossBasicAttackSet* AttackSet = Boss ? Boss->GetBasicAttackSet() : nullptr;
+	const AActor* Target = Boss ? Boss->GetBossCombatTarget() : nullptr;
+	const UBaseWeaponComponent* Weapon = Boss ? Boss->GetWeaponComponent() : nullptr;
+	const float Reach = Weapon ? Weapon->GetCurrentAttackRange() : 0.f;
+	const float DistanceInWeaponRanges = IsValid(Target) && Reach > UE_KINDA_SMALL_NUMBER
+		? Boss->GetDistanceTo(Target) / Reach : TNumericLimits<float>::Max();
 	const FBossBasicAttackEntry* SelectedAttack = AttackSet
 		? AttackSet->SelectAttack(
 			GetAbilitySystemComponentFromActorInfo(),
 			PreviousAttackId,
-			FMath::FRand())
+			FMath::FRand(),
+			DistanceInWeaponRanges)
 		: nullptr;
 	if (!SelectedAttack)
 	{
@@ -63,6 +71,13 @@ bool UGA_BossBasicAttack::ResolveAttackExecutionData(
 void UGA_BossBasicAttack::OnAttackCommitted()
 {
 	PreviousAttackId = SelectedAttackId;
+	if (auto* Boss = Cast<AShipBossEnemy>(GetAvatarActorFromActorInfo()))
+	{
+		Boss->ConsumeMovementInputVector();
+		if (UCharacterMovementComponent* Movement = Boss->GetCharacterMovement(); Movement && Movement->IsMovingOnGround())
+			Movement->StopMovementImmediately();
+		Boss->FaceAttackTarget(Boss->GetBossCombatTarget());
+	}
 }
 
 bool UGA_BossBasicAttack::PlayAttackMontage(const FEnemyBasicAttackExecutionData& AttackData)

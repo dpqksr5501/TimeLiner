@@ -23,9 +23,24 @@ $ubtPath = Join-Path $engineRoot 'Engine\Binaries\DotNET\UnrealBuildTool\UnrealB
 & $ubtPath ArtisticSW2026Editor Win64 Development "-Project=$projectPath" -WaitMutex
 ```
 
+### 에디터 메모리 사용량 확인
+
+선박이나 캐릭터 에셋만 편집할 때는 저장소 루트에서 아래 명령으로 가벼운 로비를 먼저 열 수 있습니다. `$engineRoot`는 위와 같은 엔진 설치 경로입니다. 이 실행에만 시작 맵을 지정하며, 본 레벨이 필요하면 에디터에서 `/Game/Level/Lvl_CY`를 엽니다. 본 레벨을 열면 해당 맵의 메모리 비용은 다시 발생합니다.
+
+```powershell
+$projectPath = (Resolve-Path -LiteralPath '.\ArtisticSW2026.uproject').Path
+& (Join-Path $engineRoot 'Engine\Binaries\Win64\UnrealEditor.exe') $projectPath /Game/Level/ConnectionLobby
+```
+
+별도 PowerShell에서 [메모리 측정 스크립트](Scripts/Diagnostics/Measure-EditorMemory.ps1)를 실행한 뒤 에디터 시작 전, 맵 로드 후, PIE 종료 후, 에디터 종료 후를 비교합니다. `EditorPrivateMB`는 전체 시스템 `CommitMB`에 이미 포함됩니다. `HandleDelta`는 핸들 수가 가장 많은 프로세스가 직전 표본에 비해 얼마나 늘거나 줄었는지 보여 줍니다. 핸들 수만으로 누수 원인이나 점유 바이트를 확정할 수 없습니다.
+
+```powershell
+.\Scripts\Diagnostics\Measure-EditorMemory.ps1 -Samples 60 -IntervalSeconds 5 | Export-Csv .\Saved\EditorMemory.csv -NoTypeInformation
+```
+
 ## 문서 및 라이선스
 
 - [프로젝트 문서](docs/README.md)
 - [서버 빌드 및 패키징 가이드](Scripts/SERVER_BUILD.md)
-- [Git LFS 저장 경로와 점검 방법](docs/Git_LFS_Disk_Recovery.md)
+- [Git LFS 저장 경로와 점검 방법](docs/00_Project/GitWorkflow.md)
 - [라이선스 및 서드파티 고지](THIRD_PARTY_NOTICES.md)

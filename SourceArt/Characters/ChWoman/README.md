@@ -1,6 +1,6 @@
 # ChWoman UE5 작업본 — 2026-10-31
 
-전용 PhysicsAsset 후속 제작과 시체 시스템의 현재 적용·검증 범위는 [시체 통합 보고서](../../../../docs/Player_Ragdoll_Integration_2026-10-31.md)를 따른다. 아래 초기 자동 피팅 설명을 갱신한다.
+전용 PhysicsAsset 후속 제작과 시체 시스템의 현재 적용·검증 범위는 [시체 통합 보고서](../../../docs/Legacy/docs/Player_Ragdoll_Integration_2026-10-31.md)를 따른다. 아래 초기 자동 피팅 설명을 갱신한다.
 
 Desktop `SKM_Player_Woman.FBX`를 보존하고 Blender MCP로 만든 별도 리그다. 실제 프로젝트 Quinn Simple을 직접 export해 축·계층·기본 A포즈를 비교했다. 체형과 신발의 세계 방향은 유지했다. 원본의 신발 텍스처 이름에 `Pump_shoes`가 포함돼 있지만 실제 메시 형태를 기준으로 작업했다.
 
@@ -13,7 +13,7 @@ Desktop `SKM_Player_Woman.FBX`를 보존하고 Blender MCP로 만든 별도 리�
 - 실제 `BP_Player_Woman`은 이 메시와 운영 `ABP_Player_Woman`을 사용한다. 기존 component scale 1.1과 상대 위치·회전은 유지한다.
 - `Review/01_Quinn_Apose.png`, `02_Arms_Raised.png`: 기본 자세·팔 올림 확인. `PIE_*`는 실제 UE 평가 본을 Blender에서 렌더한 자료이며 게임 화면 캡처는 아니다.
 
-전체 런타임 수치와 미검증 범위는 [통합 검증 보고서](../../../../docs/ChWoman_Runtime_Integration_2026-10-31.md)를 참조한다.
+전체 런타임 수치와 미검증 범위는 [통합 검증 보고서](../../../docs/Legacy/docs/ChWoman_Runtime_Integration_2026-10-31.md)를 참조한다.
 
 ## 양갈래 흔들림
 

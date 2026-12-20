@@ -1,23 +1,17 @@
-#include "GAS/Ability/Boss/GA_BossVanish.h"
+﻿#include "GAS/Ability/Boss/GA_BossVanish.h"
 
 #include "AbilitySystemComponent.h"
-#include "AIController.h"
 #include "AI/PointSelectionFailure.h"
 #include "AI/EnemyTerritoryComponent.h"
 #include "BaseGameplayTags.h"
 #include "BossAI/BossAttackPositionLibrary.h"
 #include "BossAI/BossVanishFeedback.h"
 #include "BossAI/ShipBossEnemy.h"
+#include "DeckAI/DeckWalkAreaComponent.h"
 #include "GAS/Ability/Boss/BossGameplayAbility.h"
 #include "GAS/Tasks/AbilityTask_BossVanishRelocation.h"
 #include "ShipAI/EnemyShip.h"
 #include "TimerManager.h"
-
-namespace
-{
-	// Release only our own focus slot, leaving the AI/BT's normal focus intact.
-	constexpr EAIFocusPriority::Type VanishFocusPriority = EAIFocusPriority::LastFocusPriority + 1;
-}
 
 UGA_BossVanish::UGA_BossVanish()
 {
@@ -73,11 +67,6 @@ void UGA_BossVanish::ActivateAbility(const FGameplayAbilitySpecHandle Handle,
 	bConsumedVanish = false;
 	AShipBossEnemy* Boss = ActorInfo ? Cast<AShipBossEnemy>(ActorInfo->AvatarActor.Get()) : nullptr;
 	VanishTarget = Boss ? Boss->GetBossCombatTarget() : nullptr;
-	if (Boss && Boss->HasAuthority() && VanishTarget.IsValid())
-	{
-		FocusController = Cast<AAIController>(Boss->GetController());
-		if (FocusController.IsValid()) FocusController->SetFocus(VanishTarget.Get(), VanishFocusPriority);
-	}
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
 	if (IsActive() && GetWorld())
 		GetWorld()->GetTimerManager().SetTimer(TargetValidationTimer, this, &ThisClass::ValidateLockedTarget, 0.1f, true);
@@ -101,13 +90,25 @@ bool UGA_BossVanish::StartPreparedRelocation()
 		EnemyPointSelectionFailure::Log(this, Boss, TEXT("No valid preselected Vanish relocation point."));
 		return false;
 	}
+	float Settle = RelocationSettleTime;
+	VariantCue = {};
+	auto* Patterns = Boss->GetDeckPatterns();
+	if (SupportsDeckVariants() && (Patterns->GetSettings().bRogueFeint || Patterns->GetSettings().bRogueWake)
+		&& Patterns->ResolveFloor(*Boss, DepartureFloor))
+	{
+		ArrivalFloor = Boss->GetDestinationLocation();
+		if (Patterns->ChooseRogue(DepartureFloor, ArrivalFloor, GetVanishTarget(), VariantCue) == EBossDeckPattern::None)
+			VariantCue = {};
+		if (VariantCue.Pattern == EBossDeckPattern::RogueFeint) Settle = FMath::Max(Settle, 0.64f);
+	}
 	RelocationTask = UAbilityTask_BossVanishRelocation::Relocate(
-		this, Boss, GetVanishTarget(), PreparationMontage, PreparationDelay, HiddenDuration, RelocationSettleTime);
+		this, Boss, GetVanishTarget(), PreparationMontage, PreparationDelay, HiddenDuration, Settle);
 	if (!RelocationTask) return false;
 	RelocationTask->OnRevealed.AddDynamic(this, &ThisClass::OnRelocationRevealed);
 	RelocationTask->OnFailed.AddDynamic(this, &ThisClass::OnRelocationFailed);
 	RelocationTask->OnDeparture.AddDynamic(this, &ThisClass::OnVanishDeparture);
 	RelocationTask->OnArrival.AddDynamic(this, &ThisClass::OnVanishArrival);
+	RelocationTask->OnBeforeReveal.AddDynamic(this, &ThisClass::OnBeforeVanishReveal);
 	RelocationTask->ReadyForActivation();
 	return true;
 }
@@ -149,12 +150,47 @@ void UGA_BossVanish::ValidateLockedTarget()
 
 void UGA_BossVanish::OnVanishDeparture(FVector Location)
 {
-	if (IsActive()) BossVanishFeedback::ExecuteAtLocation(GetBossAvatar(), DepartureGameplayCueTag, Location);
+	if (!IsActive()) return;
+	AShipBossEnemy* Boss = GetBossAvatar();
+	BossVanishFeedback::ExecuteAtLocation(Boss, DepartureGameplayCueTag, Location);
+	if (!Boss || VariantCue.Pattern == EBossDeckPattern::None) return;
+	auto* Patterns = Boss->GetDeckPatterns();
+	if (VariantCue.Pattern == EBossDeckPattern::RogueWake)
+	{
+		// Recheck from the actual position at hide time in case the prep montage moved the boss.
+		const auto* Deck = Patterns->Area();
+		if (!Deck || !Deck->IsLocationValid(DepartureFloor) ||
+			FVector::DistSquared2D(Deck->ToLocal(Location), DepartureFloor.LocalFloor) > FMath::Square(48.f)
+			|| !Patterns->HasEscape(*Boss, DepartureFloor, VariantCue, 0.85f))
+		{
+			VariantCue = {};
+			return;
+		}
+	}
+	const float Duration = VariantCue.Pattern == EBossDeckPattern::RogueWake
+		? FMath::Max(0.85f, HiddenDuration + RelocationSettleTime + 0.12f)
+		: FMath::Max(0.25f, HiddenDuration);
+	Patterns->Show(VariantCue, Duration);
+	VariantCue = Patterns->GetCue();
+	Patterns->ConsumeRogue(VariantCue.Pattern);
+	bShowedVariant = true;
+	UE_LOG(LogTemp, Log, TEXT("[BossDeckPattern] %s begins %s"),
+		*GetNameSafe(Boss), *UEnum::GetValueAsString(VariantCue.Pattern));
 }
 
 void UGA_BossVanish::OnVanishArrival(FVector Location)
 {
 	if (IsActive()) BossVanishFeedback::ExecuteAtLocation(GetBossAvatar(), ArrivalGameplayCueTag, Location);
+}
+
+void UGA_BossVanish::OnBeforeVanishReveal()
+{
+	if (!IsActive() || VariantCue.Pattern != EBossDeckPattern::RogueFeint) return;
+	auto* Patterns = GetBossAvatar()->GetDeckPatterns();
+	FBossDeckPatternCue Arrival;
+	Arrival.Pattern = EBossDeckPattern::RogueArrival;
+	Arrival.LocalOrigin = ArrivalFloor.LocalFloor;
+	Patterns->Show(Arrival, FMath::Max(RelocationSettleTime, 0.64f));
 }
 
 bool UGA_BossVanish::CanAttackFromCurrentPosition() const
@@ -166,12 +202,35 @@ bool UGA_BossVanish::CanAttackFromCurrentPosition() const
 
 void UGA_BossVanish::HandleRevealedAtDestination()
 {
+	if (VariantCue.Pattern == EBossDeckPattern::RogueWake && bShowedVariant)
+	{
+		auto* Patterns = GetBossAvatar()->GetDeckPatterns();
+		const float Delay = FMath::Max(0.01f, VariantCue.EndTime - Patterns->ServerTime());
+		GetWorld()->GetTimerManager().SetTimer(VariantTimer, this, &ThisClass::FinishWake, Delay, false);
+		return;
+	}
+	TryVanishStrike();
+}
+
+void UGA_BossVanish::FinishWake()
+{
+	if (!IsActive() || !IsVanishTargetValid()) { FinishAttack(true); return; }
+	AShipBossEnemy* Boss = GetBossAvatar();
+	auto* Patterns = Boss->GetDeckPatterns();
+	Patterns->Clear();
+	Patterns->ApplyPatternHit(*Boss, DepartureFloor, VariantCue, 0.62f);
+	if (IsActive()) GetWorld()->GetTimerManager().SetTimer(VariantTimer, this, &ThisClass::TryVanishStrike, 0.38f, false);
+}
+
+void UGA_BossVanish::TryVanishStrike()
+{
 	if (CanAttackFromCurrentPosition()) StartAttackAtDestination();
 	else FinishAttack(true);
 }
 
 void UGA_BossVanish::StartAttackAtDestination()
 {
+	if (AShipBossEnemy* Boss = GetBossAvatar()) Boss->FaceAttackTarget(GetVanishTarget());
 	bAttackMontageStarted = true;
 	if (!Super::PlayAttackMontage(CachedExecutionData)) FinishAttack(true);
 }
@@ -181,9 +240,15 @@ void UGA_BossVanish::EndAbility(const FGameplayAbilitySpecHandle Handle,
 	bool bReplicateEndAbility, bool bWasCancelled)
 {
 	if (!IsActive()) return;
-	if (GetWorld()) GetWorld()->GetTimerManager().ClearTimer(TargetValidationTimer);
-	if (FocusController.IsValid()) FocusController->ClearFocus(VanishFocusPriority);
-	FocusController.Reset();
+	if (GetWorld())
+	{
+		GetWorld()->GetTimerManager().ClearTimer(TargetValidationTimer);
+		GetWorld()->GetTimerManager().ClearTimer(VariantTimer);
+	}
+	if (bShowedVariant)
+		if (AShipBossEnemy* Boss = GetBossAvatar()) Boss->GetDeckPatterns()->Clear();
+	bShowedVariant = false;
+	VariantCue = {};
 	if (RelocationTask)
 	{
 		bConsumedVanish |= RelocationTask->HasStartedHiding();

@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "BossGunMovementComponent.generated.h"
@@ -34,7 +34,7 @@ protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 private:
-	bool Plan(AActor* Target, bool bRetreat, bool bApproach);
+	bool Plan(AActor* Target, bool bRetreat, bool bApproach, bool bFindNewFireAngle);
 	void BeginFocus(AActor* Target);
 	AGunnerBossEnemy* Boss() const;
 	FVector PlannedTargetLocal = FVector::ZeroVector;

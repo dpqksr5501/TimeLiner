@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "Chaos/SimCallbackObject.h"
@@ -29,6 +29,7 @@ struct FAsyncInputShip : public Chaos::FSimCallbackInput
 	FVector BlastAcceleration = FVector::ZeroVector;
 	FVector BlastApplicationPointLocal = FVector::ZeroVector;
 	bool bHasLocalController = false;
+	bool bSuppressPropulsion = false;
 	/** Server-authored gameplay force (vortex, knockback, etc.) may affect AI ships too. */
 	bool bApplyAuthoritativeExternalAcceleration = false;
 	/** Only authority injects new blast state; replay uses FNetInputShip history. */
@@ -90,6 +91,7 @@ struct FAsyncInputShip : public Chaos::FSimCallbackInput
 		BlastAcceleration = FVector::ZeroVector;
 		BlastApplicationPointLocal = FVector::ZeroVector;
 		bHasLocalController = false;
+		bSuppressPropulsion = false;
 		bApplyAuthoritativeExternalAcceleration = false;
 		bApplyAuthoritativeBlast = false;
 		bApplyAuthoritativeBuoyancyState = false;
@@ -184,8 +186,13 @@ private:
 	bool bAuthoritativeBuoyancyWriter_Internal = false;
 	bool bQueryDiagnostics_Internal = false;
 	bool bAnchorDropped_Internal = false;
+	bool bPropulsionSuppressed_Internal = false;
 	FShipAISafetyControl AISafety_Internal;
 	bool bAuthoritativeAISafetyWriter_Internal = false;
+	void ConsumeHelmInput_Internal(const FAsyncInputShip& AsyncInput);
+	bool IsHelmInputBlocked_Internal() const { return bAnchorDropped_Internal || bPropulsionSuppressed_Internal; }
+	friend class FShipNetworkPhysicsHelmInputTest;
+
 	void ApplyAISafety_Internal(Chaos::FPBDRigidParticleHandle* Particle, float DeltaTime) const;
 	FVector2D CachedAnchorOriginXY = FVector2D::ZeroVector;
 

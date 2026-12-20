@@ -1,6 +1,7 @@
 #include "DeckAI/DeckWalkRouteComponent.h"
 #include "DeckAI/DeckContactProbe.h"
 #include "Movement/SWMovementBase.h"
+#include "BossAI/ShipBossEnemy.h"
 
 #include "DeckAI/DeckWalkAreaComponent.h"
 #include "DeckAI/DeckCombatTargetResolverComponent.h"
@@ -466,12 +467,27 @@ EDeckWalkRouteTick UDeckWalkRouteComponent::TickRoute(float DeltaSeconds,
 	}
 	if (LocalPath.IsEmpty()) return EDeckWalkRouteTick::Failed;
 	const FVector Feet = Area->ToLocal(Area->GetActorFeetWorld(*Character));
+	const UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
+	const bool bBrakeAtGoal = Character->IsA<AShipBossEnemy>();
+	const float GoalRadius = FMath::Max(30.0f, AcceptanceRadius);
+	const float MaxSpeed = Movement->GetMaxSpeed();
+	const float AllowedSpeed = bBrakeAtGoal ? MaxSpeed : FMath::Min(MoveSpeed, MaxSpeed);
+	const float TimeLimit = FMath::Max(MaximumMoveTime, EstimatedMoveTime / FMath::Max(1.f, AllowedSpeed) + 4.f);
 	while (PathCursor < LocalPath.Num()
 		&& (PathCursor + 1 < LocalPath.Num() || Current.SurfaceId == LocalPath[PathCursor].SurfaceId)
 		&& FMath::Abs(Feet.Z - LocalPath[PathCursor].LocalFloor.Z) <= 45.0f
 		&& FVector::Dist2D(Feet, LocalPath[PathCursor].LocalFloor)
-			<= (PathCursor + 1 == LocalPath.Num() ? FMath::Max(30.0f, AcceptanceRadius) : 25.0f))
+			<= (PathCursor + 1 == LocalPath.Num() ? GoalRadius : 25.0f))
 	{
+		// Withhold input inside the arrival radius so CharacterMovement can finish braking.
+		// Only wait when the movement component can actually brake.
+		if (bBrakeAtGoal && PathCursor + 1 == LocalPath.Num() && Movement->GetMaxBrakingDeceleration() > 0.f
+			&& Movement->Velocity.SizeSquared2D() > FMath::Square(30.f))
+		{
+			Character->ConsumeMovementInputVector();
+			ElapsedTime += DeltaSeconds;
+			return ElapsedTime <= TimeLimit ? EDeckWalkRouteTick::Moving : EDeckWalkRouteTick::Failed;
+		}
 		++PathCursor;
 		ProgressDistance = TNumericLimits<float>::Max(); TimeSinceProgress = 0.0f;
 	}
@@ -483,6 +499,17 @@ EDeckWalkRouteTick UDeckWalkRouteComponent::TickRoute(float DeltaSeconds,
 	const FVector Delta = LocalPath[PathCursor].LocalFloor - Feet;
 	if (FMath::Abs(Delta.Z) > 65.0f) return EDeckWalkRouteTick::Failed;
 	const FVector LocalDirection = FVector(Delta.X, Delta.Y, 0.f).GetSafeNormal();
+	float DesiredSpeed = AllowedSpeed;
+	if (bBrakeAtGoal && PathCursor + 1 == LocalPath.Num() && Current.SurfaceId == LocalGoal.SurfaceId)
+	{
+		const float Brake = Movement->GetMaxBrakingDeceleration();
+		if (Brake > 0.f)
+		{
+			const float DistanceToBrake = FMath::Max(0.f, Delta.Size2D() - GoalRadius);
+			const float ApproachBrake = FMath::Min(Brake, 650.f);
+			DesiredSpeed = FMath::Min(AllowedSpeed, FMath::Max(45.f, FMath::Sqrt(2.f * ApproachBrake * DistanceToBrake)));
+		}
+	}
 	if (bHasProgressAnchor && FVector::Dist2D(Feet, ProgressAnchor) >= 100.f)
 	{
 		RepeatedAttempts = 0; NextGoalSelectionTime = 0.; bHasProgressAnchor = false;
@@ -497,7 +524,8 @@ EDeckWalkRouteTick UDeckWalkRouteComponent::TickRoute(float DeltaSeconds,
 		else
 		{
 			const FVector Direction = (Area->ToWorld(Feet + LocalDirection) - Area->ToWorld(Feet)).GetSafeNormal();
-			const float LookAhead = FMath::Min(Delta.Size2D(), FMath::Max(CollisionLookAhead, MoveSpeed * 0.15f));
+			const float ProbeSpeed = bBrakeAtGoal ? FMath::Max(DesiredSpeed, Movement->Velocity.Size2D()) : MoveSpeed;
+			const float LookAhead = FMath::Min(Delta.Size2D(), FMath::Max(CollisionLookAhead, ProbeSpeed * 0.15f));
 			Area->TraceMovementSegment(*Character, Character->GetCapsuleComponent()->GetComponentLocation(),
 				Character->GetCapsuleComponent()->GetComponentLocation() + Direction * LookAhead, Hit);
 		}
@@ -515,20 +543,18 @@ EDeckWalkRouteTick UDeckWalkRouteComponent::TickRoute(float DeltaSeconds,
 	const float Distance = Delta.Size();
 	ElapsedTime += DeltaSeconds; TimeSinceProgress += DeltaSeconds;
 	const float StallTimeout = bAvoidMovementCollisions ? FMath::Min(ProgressTimeout, 0.3f) : ProgressTimeout;
-	const float AllowedSpeed = FMath::Min(MoveSpeed, Character->GetCharacterMovement()->GetMaxSpeed());
-	const float ExpectedProgress = FMath::Min(AllowedSpeed * StallTimeout,
+	const float ExpectedProgress = FMath::Min(DesiredSpeed * StallTimeout,
 		0.5f * Character->GetCharacterMovement()->GetMaxAcceleration() * FMath::Square(StallTimeout)) * 0.4f;
 	const float RequiredProgress = bAvoidMovementCollisions
 		? FMath::Max(1.f, FMath::Min(MinimumProgressDistance, ExpectedProgress)) : FMath::Max(1.f, MinimumProgressDistance);
 	// Slow effects and low acceleration must not look like repeated collisions on an empty deck.
 	if (Distance < ProgressDistance - RequiredProgress) { ProgressDistance = Distance; TimeSinceProgress = 0.0f; }
-	const float Limit = FMath::Max(MaximumMoveTime, EstimatedMoveTime / FMath::Max(1.0f, AllowedSpeed) + 4.0f);
 	if (TimeSinceProgress > StallTimeout)
 	{
 		if (bAvoidMovementCollisions) return BlockRoute(FHitResult(), Current, LocalDirection, EDeckWalkBlockReason::NoProgress);
 		return EDeckWalkRouteTick::Failed;
 	}
-	if (ElapsedTime > Limit) return EDeckWalkRouteTick::Failed;
+	if (ElapsedTime > TimeLimit) return EDeckWalkRouteTick::Failed;
 	const AEnemyShip* Ship = Cast<AEnemyShip>(Area->GetOwner());
 	const UStaticMeshComponent* Frame = Ship ? Ship->GetDeckMeshComplex() : nullptr;
 	if (!Frame) return EDeckWalkRouteTick::Failed;
@@ -537,7 +563,7 @@ EDeckWalkRouteTick UDeckWalkRouteComponent::TickRoute(float DeltaSeconds,
 	{
 		SWMovementBase::Set(*Character, Floor);
 	}
-	Character->AddMovementInput(Frame->GetComponentTransform().TransformVectorNoScale(
-		FVector(Delta.X, Delta.Y, 0.0f).GetSafeNormal()), 1.0f);
+	Character->AddMovementInput(Frame->GetComponentTransform().TransformVectorNoScale(LocalDirection),
+		bBrakeAtGoal ? DesiredSpeed / MaxSpeed : 1.f);
 	return EDeckWalkRouteTick::Moving;
 }

@@ -1,8 +1,10 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "UObject/Interface.h"
 #include "IncomingDamageMultiplierInterface.generated.h"
+
+struct FGameplayEffectContextHandle;
 
 UINTERFACE(MinimalAPI)
 class UIncomingDamageMultiplierInterface : public UInterface
@@ -16,5 +18,7 @@ class GASCORE_API IIncomingDamageMultiplierInterface
 	GENERATED_BODY()
 
 public:
-	virtual float GetIncomingDamageMultiplier() const = 0;
+	virtual float GetIncomingDamageMultiplier() const { return 1.f; }
+	/** Optional, authoritative defense for positive damage through the shared damage attribute. */
+	virtual bool BlockIncomingDamage(const FGameplayEffectContextHandle& Context, bool bPeriodic) { return false; }
 };

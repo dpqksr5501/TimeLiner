@@ -1,4 +1,4 @@
-// Fill out your copyright notice in the Description page of Project Settings.
+﻿// Fill out your copyright notice in the Description page of Project Settings.
 
 
 #include "BasePlayer.h"
@@ -2590,7 +2590,43 @@ bool ABasePlayer::PerformInteractTrace(TArray<FHitResult>& OutHitResults) const
 	FCollisionQueryParams QueryParams;
 	QueryParams.AddIgnoredActor(this); // 자기 자신 스캔 제외
 
-	bool bHit = GetWorld()->SweepMultiByChannel(
+	// Search around swimmers even when another prompt blocks the forward trace.
+	// Only the selected child shape can use the wave allowance. Return one hit
+	// so the prompt, quick-slot priority and GAS target all agree.
+	const bool bSwimming = SwimmingComponent && SwimmingComponent->IsCustomSwimming();
+	if (bSwimming && GetInteractionReach() > 0.f)
+	{
+		const float Reach = GetInteractionReach();
+		const FVector UpOffset = FVector::UpVector * (AShipBoardingPoint::SeaBoardingVerticalReach + Reach);
+		TArray<FHitResult> Candidates;
+		const FCollisionResponseParams OverlapResponses{FCollisionResponseContainer(ECR_Overlap)};
+		GetWorld()->SweepMultiByChannel(Candidates, StartLoc - UpOffset, StartLoc + UpOffset,
+			FQuat::Identity, ECC_Interactable, FCollisionShape::MakeSphere(Reach), QueryParams, OverlapResponses);
+
+		const FHitResult* Best = nullptr;
+		double BestDistanceSq = TNumericLimits<double>::Max();
+		for (const FHitResult& Hit : Candidates)
+		{
+			const auto* Point = Cast<AShipBoardingPoint>(Hit.GetActor());
+			if (!Point || !Point->IsWithinSeaBoardingReach(Hit.GetComponent(), StartLoc, Reach))
+			{
+				continue;
+			}
+			const double DistanceSq = Hit.GetComponent()->Bounds.GetBox().ComputeSquaredDistanceToPoint(StartLoc);
+			if (DistanceSq < BestDistanceSq)
+			{
+				Best = &Hit;
+				BestDistanceSq = DistanceSq;
+			}
+		}
+		if (Best)
+		{
+			OutHitResults.Add(*Best);
+			return true;
+		}
+	}
+
+	GetWorld()->SweepMultiByChannel(
 		OutHitResults,
 		StartLoc,
 		EndLoc,
@@ -2600,33 +2636,11 @@ bool ABasePlayer::PerformInteractTrace(TArray<FHitResult>& OutHitResults) const
 		QueryParams
 	);
 
-	if (SwimmingComponent && SwimmingComponent->IsCustomSwimming()
-		&& !OutHitResults.ContainsByPredicate([](const FHitResult& Hit)
-		{
-			return Cast<IInteractable>(Hit.GetComponent()) != nullptr;
-		}))
+	OutHitResults.RemoveAll([](const FHitResult& Hit)
 	{
-		// Search only for authored boarding points on this wider vertical sweep.
-		// Treat responses as overlaps so an unrelated hull part cannot stop the search.
-		TArray<FHitResult> SeaBoardingHits;
-		const FCollisionResponseParams OverlapResponses{FCollisionResponseContainer(ECR_Overlap)};
-		const FVector Forward = GetActorForwardVector().GetSafeNormal2D();
-		GetWorld()->SweepMultiByChannel(SeaBoardingHits, StartLoc,
-			StartLoc + Forward * InteractTraceDistance, FQuat::Identity, ECC_Interactable,
-			FCollisionShape::MakeCapsule(InteractTraceRadius,
-				AShipBoardingPoint::SeaBoardingVerticalReach + GetInteractionReach()),
-			QueryParams, OverlapResponses);
-
-		for (const FHitResult& Hit : SeaBoardingHits)
-		{
-			const AShipBoardingPoint* Point = Cast<AShipBoardingPoint>(Hit.GetActor());
-			if (Point && Point->IsWithinSeaBoardingReach(Hit.GetComponent(), StartLoc, GetInteractionReach()))
-			{
-				OutHitResults.Add(Hit);
-				bHit = true;
-			}
-		}
-	}
+		const auto* Point = Cast<AShipBoardingPoint>(Hit.GetActor());
+		return Point && !Point->IsBoardingAvailable(Hit.GetComponent());
+	});
 
 #if ENABLE_DRAW_DEBUG
 	if (bDrawInteractionTrace && IsLocallyControlled())
@@ -2652,7 +2666,8 @@ bool ABasePlayer::PerformInteractTrace(TArray<FHitResult>& OutHitResults) const
 	}
 #endif
 
-	return bHit;
+	// SweepMultiByChannel returns false for overlap-only results.
+	return !OutHitResults.IsEmpty();
 }
 
 void ABasePlayer::PerformInteractionScan()
@@ -3001,7 +3016,7 @@ void ABasePlayer::StopSprint()
 		return;
 	}
 
-	
+
 	if (AnimStateComponent)
 	{
 		AnimStateComponent->SetSprinting(false);
@@ -3064,7 +3079,7 @@ void ABasePlayer::RefreshSprintFromInput()
 		return;
 	}
 
-	
+
 	if (AnimStateComponent)
 	{
 		AnimStateComponent->SetSprinting(bShouldSprint);
@@ -3081,7 +3096,7 @@ void ABasePlayer::Server_SetSprinting_Implementation(bool bNewSprinting)
 	if (LocomotionMover) return;
 	if (bNewSprinting) if (!CanMutateLifeGameplay()) return;
 	const bool bServerAllowsSprinting = bNewSprinting && CanSprintFromServerState();
-	
+
 	if (AnimStateComponent)
 	{
 		AnimStateComponent->SetSprinting(bServerAllowsSprinting);
@@ -3115,7 +3130,7 @@ void ABasePlayer::Server_SetMoveInput_Implementation(FVector2D NewMoveInput)
 	if (!CanMutateLifeGameplay()) return;
 	const FVector2D ClampedMoveInput = NewMoveInput.GetClampedToMaxSize(1.f);
 	if (StuckRecoveryComponent) StuckRecoveryComponent->RecordMovementInput(ClampedMoveInput);
-	
+
 	AuthoritativeMoveInput = ClampedMoveInput;
 	bHasAuthoritativeMoveInput = true;
 

@@ -1,6 +1,6 @@
 # 남녀 플레이어 시체 물리 제작
 
-현재는 실제 프로젝트의 자동 시체 스킨 보정과 새 관절 제한을 사용한다. [적용 및 테스트 맵 안내](../../../../docs/Player_Ragdoll_PoseFix_2026-10-31.md)를 따른다.
+현재는 실제 프로젝트의 자동 시체 스킨 보정과 새 관절 제한을 사용한다. [적용 및 테스트 맵 안내](../../../docs/Legacy/docs/Player_Ragdoll_PoseFix_2026-10-31.md)를 따른다.
 
 `ChMan_Physics.json`, `ChWoman_Physics.json`이 두 전용 PhysicsAsset의 재현 가능한 제작 입력이다. 단위는 cm, quaternion은 `[w,x,y,z]`다. `fit_humanoid_physics.py`는 Blender MCP에서 실제 제작본의 본과 body/clothes/shoes 정점 가중치를 읽어 피팅한다. 머리카락·가방·장식품은 충돌체 피팅에서 제외한다. 원본 Blender 리그와 FBX는 덮어쓰지 않는다.
 
@@ -12,4 +12,4 @@
 
 `render_ragdoll_review.py`는 최종 실제 UE 포즈를 별도 Blender Scene/오브젝트 사본에 재구성한다. 기준 바닥은 실제 UE 높이이며 모델의 최저 정점에 맞춰 옮기지 않는다. `.blend`를 저장하지 않는다. 결과는 게임 프레임버퍼 캡처와 구별한다.
 
-런타임 구성·검증 결과·제한은 [통합 보고서](../../../../docs/Player_Ragdoll_Integration_2026-10-31.md)를 따른다.
+런타임 구성·검증 결과·제한은 [통합 보고서](../../../docs/Legacy/docs/Player_Ragdoll_Integration_2026-10-31.md)를 따른다.

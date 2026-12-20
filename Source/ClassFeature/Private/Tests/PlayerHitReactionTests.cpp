@@ -1,4 +1,4 @@
-#if WITH_DEV_AUTOMATION_TESTS
+﻿#if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
 
@@ -56,6 +56,17 @@ bool FPlayerHitReactionConfigurationTest::RunTest(const FString& Parameters)
 			AddInfo(FString::Printf(TEXT("%s root motion translation: %s"),
 				*MontagePropertyName.ToString(), *RootMotion.GetTranslation().ToCompactString()));
 		}
+	}
+
+	for (const auto Side : { EBaseHitReactionDirection::Left, EBaseHitReactionDirection::Right })
+	{
+		const FName Key(Side == EBaseHitReactionDirection::Left ? TEXT("LeftHitReactionMontage") : TEXT("RightHitReactionMontage"));
+		const auto* Property = FindFProperty<FObjectProperty>(HitReactionClass, Key);
+		if (!Property || !HitReactionCDO) return false;
+		const auto* Authored = Cast<UAnimMontage>(Property->GetObjectPropertyValue_InContainer(HitReactionCDO));
+		const auto* Resolved = HitReactionCDO->GetHitReactionMontage(Side);
+		TestTrue(TEXT("Side hit uses an authored clip first, otherwise the player's flinch"),
+			Resolved && Resolved == (Authored ? Authored : HitReactionCDO->GetHitReactionMontage(EBaseHitReactionDirection::Front)));
 	}
 
 	const FTransform AuthoredRootMotion(

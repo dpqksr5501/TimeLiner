@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "BossAI/BossDeckPointSelector.h"
@@ -21,6 +21,7 @@ public:
 		const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 protected:
 	virtual void HandleRevealedAtDestination() override;
+	virtual bool SupportsDeckVariants() const override { return false; }
 	virtual float GetAttackRangeInset() const override { return AttackRangeInset; }
 	/** Subtracted from weapon range only for ChainVanish's decision to attack (cm). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Boss|Chain Vanish", meta = (ClampMin = "0.0", Units = "cm"))

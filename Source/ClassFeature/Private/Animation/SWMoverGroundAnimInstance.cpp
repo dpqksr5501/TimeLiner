@@ -1,4 +1,4 @@
-#include "Animation/SWMoverGroundAnimInstance.h"
+﻿#include "Animation/SWMoverGroundAnimInstance.h"
 #include "BasePlayer.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
@@ -25,6 +25,8 @@
 #include "PoseSearch/PoseSearchContext.h"
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchHistory.h"
+#include "PoseSearch/PoseSearchIndex.h"
+#include "PoseSearch/PoseSearchSchema.h"
 #include "UObject/UnrealType.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogSWGroundHandoff, Log, All);
@@ -40,6 +42,29 @@ const FName USWMoverGroundAnimInstance::AlternateJumpEvaluatorTag(TEXT("SW Alter
 namespace
 {
 constexpr double MinJumpLaunchSpeed = 30.0;
+
+FFloatInterval GetLateralSamplingRange(const UPoseSearchDatabase& Database, int32 AssetIndex)
+{
+#if WITH_EDITORONLY_DATA
+	return Database.GetDatabaseAnimationAsset(AssetIndex)->GetSamplingRange();
+#else
+	// Cook strips the authored range. Use the indexed sequence samples, including split segments.
+	const int32 Rate = Database.Schema ? Database.Schema->SampleRate : 0;
+	FFloatInterval Range;
+	if (Rate > 0)
+	{
+		for (const auto& Segment : Database.GetSearchIndex().Assets)
+		{
+			if (Segment.GetSourceAssetIdx() == AssetIndex && Segment.GetNumPoses() > 0)
+			{
+				Range.Include(Segment.GetFirstSampleTime(Rate));
+				Range.Include(Segment.GetLastSampleTime(Rate));
+			}
+		}
+	}
+	return Range.IsValid() ? Range : FFloatInterval(0.f, 0.f);
+#endif
+}
 
 enum class EAirbornePose : int32
 {
@@ -1209,7 +1234,7 @@ void USWMoverGroundAnimInstance::MatchLateralCycle(const UPoseSearchDatabase& Da
 		{
 			continue;
 		}
-		const FFloatInterval Range = Entry->GetSamplingRange();
+		const FFloatInterval Range = GetLateralSamplingRange(Database, Index);
 		Candidates.Add(Clip);
 		if (!FirstCandidate)
 		{
@@ -1303,7 +1328,7 @@ void USWMoverGroundAnimInstance::ResolveGroundPlayback(FSWGroundLocomotionQuery 
 					const auto* Entry = Database->GetDatabaseAnimationAsset(Index);
 					if (Entry && Entry->GetAnimationAsset() == Sequence)
 					{
-						const FFloatInterval Range = Entry->GetSamplingRange();
+						const FFloatInterval Range = GetLateralSamplingRange(*Database, Index);
 						if (Range.Max > Range.Min)
 						{
 							End = Range.Max;

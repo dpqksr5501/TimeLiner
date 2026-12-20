@@ -1,6 +1,10 @@
-#include "RangedEnemy/RangedEnemyProjectile.h"
+﻿#include "RangedEnemy/RangedEnemyProjectile.h"
 
 #include "CollisionQueryParams.h"
+#include "DeckAI/DeckRangedEnemy.h"
+#include "Engine/StaticMesh.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "UObject/ConstructorHelpers.h"
 #include "GameFramework/Pawn.h"
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -25,6 +29,41 @@ ARangedEnemyProjectile::ARangedEnemyProjectile()
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = false;
 	PrimaryActorTick.TickGroup = TG_PostUpdateWork;
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	TrailShape = Sphere.Object;
+}
+
+void ARangedEnemyProjectile::BeginPlay()
+{
+	Super::BeginPlay();
+	CreateFlightTrail();
+}
+
+void ARangedEnemyProjectile::OnRep_Instigator()
+{
+	Super::OnRep_Instigator();
+	if (HasActorBegunPlay()) CreateFlightTrail();
+}
+
+void ARangedEnemyProjectile::CreateFlightTrail()
+{
+	const auto* Crew = Cast<ADeckEnemy>(GetInstigator());
+	if (Trail || !Crew || !Crew->ArrowTrailMaterial || !TrailShape || GetNetMode() == NM_DedicatedServer) return;
+	// The projectile movement component already rotates +X with velocity. No per-arrow VFX tick.
+	Trail = NewObject<UStaticMeshComponent>(this);
+	Trail->SetupAttachment(GetRootComponent());
+	Trail->SetStaticMesh(TrailShape);
+	Trail->SetRelativeTransform(FTransform(FRotator(90., 0., 0.), FVector(-56., 0., 0.), FVector(0.019, 0.019, 1.08)));
+	Trail->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Trail->SetGenerateOverlapEvents(false);
+	Trail->SetCanEverAffectNavigation(false);
+	Trail->SetCastShadow(false);
+	auto* Material = UMaterialInstanceDynamic::Create(Crew->ArrowTrailMaterial, Trail);
+	Material->SetVectorParameterValue(TEXT("ShotColor"), FLinearColor(1.f, 0.63f, 0.2f));
+	Material->SetScalarParameterValue(TEXT("Brightness"), 3.8f);
+	Material->SetScalarParameterValue(TEXT("Fade"), 1.f);
+	Trail->SetMaterial(0, Material);
+	Trail->RegisterComponent();
 }
 
 FCollisionQueryParams ARangedEnemyProjectile::MakeFlightQueryParams() const
@@ -105,5 +144,6 @@ void ARangedEnemyProjectile::HandleFlightImpact(const FHitResult& Hit)
 			Hit.bStartPenetrating, *GetActorLocation().ToString(), *Hit.ImpactPoint.ToString());
 	}
 	Super::HandleFlightImpact(Hit);
+	if (IsValid(Trail) && (!ProjectileMovementComp || !ProjectileMovementComp->IsActive())) Trail->SetVisibility(false);
 	SetActorTickEnabled(false);
 }

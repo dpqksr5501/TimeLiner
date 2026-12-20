@@ -1,4 +1,4 @@
-using UnrealBuildTool;
+﻿using UnrealBuildTool;
 
 public class Enemy: ModuleRules
 {
@@ -10,6 +10,7 @@ public class Enemy: ModuleRules
             "CoreUObject",
             "Engine",
             "UMG",
+            "PhysicsCore",
             "Niagara"
         });
 

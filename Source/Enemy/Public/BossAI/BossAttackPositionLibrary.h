@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
@@ -14,4 +14,7 @@ class ENEMY_API UBossAttackPositionLibrary : public UBlueprintFunctionLibrary
 public:
 	UFUNCTION(BlueprintPure, Category = "Boss|Combat")
 	static bool CanMeleeAttackFromCurrentPosition(const AShipBossEnemy* Boss, AActor* Target, float AttackRangeInset = 0.f);
+
+	static bool HasMeleeReachAndSight(const AShipBossEnemy& Boss, const AActor& Target,
+		const FVector& From, float AttackRangeInset);
 };
