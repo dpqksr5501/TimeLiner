@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "DeckAI/DeckWalkTypes.h"
@@ -70,7 +70,7 @@ public:
 		bool bWasCancelled) override;
 
 protected:
-	bool StartDashExecution(float TotalWaitOverride = -1.f, bool bSkipWindup = false, bool bSkipRecovery = false);
+	bool StartDashExecution(const FDashSlashMontageConfig& PassConfig, float TotalWaitOverride = -1.f, bool bSkipWindup = false, bool bSkipRecovery = false);
 	UFUNCTION() virtual void HandleExecutionCompleted();
 	UFUNCTION() virtual void HandleExecutionFailed();
 	UFUNCTION() void HandleExecutionHit(AActor* Target, const FHitResult& Hit);

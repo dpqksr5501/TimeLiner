@@ -10,7 +10,6 @@ ROOT = "/Game/GameplayAbilitySystem/Enemy/Balancing/"
 SAMURAI = ROOT + "T4/T4_BP_ShipBoss_Samurai"
 ROGUE = ROOT + "T2/T2_BP_ShipBoss_Rogue"
 GUNNER = ROOT + "T1/BP_T1Boss_Enemy"
-SWORD_ANIMS = "/Game/Fab/Samurai/Animations/"
 LIBRARY = unreal.EditorAssetLibrary
 TOOLS = unreal.AssetToolsHelpers.get_asset_tools()
 WHOOSH = "/Game/SoundEffect/WhooshSFXPackLite/Cues/Whooshes_SFX_Pack_Lite/"
@@ -29,9 +28,9 @@ def save(asset):
 
 
 def build_montage(folder, name, source, slot, strike_start=0.0, strike_contact=0.0,
-                  section="None", duration=0.0, preserve_root_pose=False):
-    clip_path = folder + "/AS_" + name
-    clip = (required(clip_path) if LIBRARY.does_asset_exist(clip_path)
+                  section="None", duration=0.0, preserve_root_pose=False, authored_clip=None):
+    clip_path = authored_clip or folder + "/AS_" + name
+    clip = (required(clip_path) if authored_clip or LIBRARY.does_asset_exist(clip_path)
             else LIBRARY.duplicate_asset(source, clip_path))
     if not clip:
         raise RuntimeError(f"Could not copy {source}")
@@ -220,10 +219,11 @@ def configure_presentation():
 
 def main():
     backup_bosses()
-    guard = build_montage(ROOT + "T4/Animations", "Samurai_GuardCounter",
-                          SWORD_ANIMS + "Anim_Samurai_Attack2", "DefaultSlot", 0.32, 0.50)
-    ring = build_montage(ROOT + "T4/Animations", "Samurai_RingStrike",
-                         SWORD_ANIMS + "Anim_Samurai_Attack1", "DefaultSlot", 0.22, 0.39)
+    folder = ROOT + "T4/Animations"
+    guard = build_montage(folder, "Samurai_GuardCounter", None, "DefaultSlot", 0.32, 0.50,
+                          authored_clip=folder + "/AS_Kabuto_Counter")
+    ring = build_montage(folder, "Samurai_RingStrike", None, "DefaultSlot", 0.22, 0.39,
+                         authored_clip=folder + "/AS_Samurai_RingStrike")
     set_patterns(ROGUE, rogue_feint=True, rogue_wake=True, rogue_arrival_sound=required(
         "/Game/Audio/World/Cues/Footsteps/Cue_Metal_Land"))
     set_patterns(SAMURAI, samurai_guard=True, samurai_ring=True, guard_montage=guard, ring_montage=ring)

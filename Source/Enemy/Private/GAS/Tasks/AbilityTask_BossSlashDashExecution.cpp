@@ -9,6 +9,7 @@
 #include "Animation/AnimMontage.h"
 #include "BaseGameplayTags.h"
 #include "BossAI/ShipBossEnemy.h"
+#include "BossAI/BossDeckPatternComponent.h"
 #include "DeckAI/DeckWalkAreaComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SphereComponent.h"
@@ -186,6 +187,18 @@ void UAbilityTask_BossSlashDashExecution::BeginWindupHold()
 		return;
 	}
 
+	// The authored hold is only 1 ms. Looping it exhausts montage substeps and
+	// carries unconsumed time into the cut, skipping different frames at each FPS.
+	auto* ASC = GetAbilitySystemComponentFromActorInfo();
+	if (!ASC || ASC->GetCurrentMontage() != MontageConfig.Montage)
+	{
+		FinishDash(true);
+		return;
+	}
+	ASC->CurrentMontageJumpToSection(MontageConfig.WindupHoldSectionName);
+	// Zero rate also retains unevaluated time and drops active notify states.
+	const float HoldLength = GetSectionDurationSeconds(MontageConfig.WindupHoldSectionName) * MontageConfig.PlayRate;
+	ASC->CurrentMontageSetPlayRate(FMath::Min(MontageConfig.PlayRate, HoldLength / FMath::Max(HoldDuration, 0.05f)));
 	Boss->GetWorldTimerManager().SetTimer(
 		WindupHoldTimerHandle,
 		this,
@@ -259,6 +272,10 @@ void UAbilityTask_BossSlashDashExecution::BeginDash()
 		SWMovementBase::Set(*Movement, Ship->GetDeckWalkAreaComponent()->GetMovementBase(*Boss));
 	PreviousWorldLocation = StartWorld;
 	DashStartServerTime = Boss->GetWorld()->GetTimeSeconds();
+	if (auto* Patterns = Boss->GetDeckPatterns())
+	{
+		Patterns->MulticastSwordTrail(Boss->GetHostShip(), Patterns->ServerTime(), DashDuration);
+	}
 	// Publish execution only once the same committed path has passed its final validation.
 	StopPathTelegraph();
 	StopChargingCue();
@@ -279,6 +296,16 @@ void UAbilityTask_BossSlashDashExecution::BeginDash()
 		}
 	}
 
+	// Scale only the strike. Its midpoint must coincide with travel even on short passes.
+	auto* DashASC = GetAbilitySystemComponentFromActorInfo();
+	if (!DashASC || DashASC->GetCurrentMontage() != MontageConfig.Montage)
+	{
+		FinishDash(true);
+		return;
+	}
+	const float StrikeSeconds = DashDuration + 0.06f;
+	DashASC->CurrentMontageSetPlayRate(
+		GetSectionDurationSeconds(MontageConfig.AttackSectionName) * MontageConfig.PlayRate / StrikeSeconds);
 	FTimerManager& TimerManager = Boss->GetWorldTimerManager();
 	TimerManager.SetTimer(
 		DashTimerHandle,
@@ -290,7 +317,7 @@ void UAbilityTask_BossSlashDashExecution::BeginDash()
 		SlashCompletionTimerHandle,
 		this,
 		&UAbilityTask_BossSlashDashExecution::MarkSlashFinished,
-		GetSectionDurationSeconds(MontageConfig.AttackSectionName),
+		StrikeSeconds,
 		false);
 }
 
@@ -486,6 +513,7 @@ void UAbilityTask_BossSlashDashExecution::StartRecovery()
 		return;
 	}
 
+	ASC->CurrentMontageSetPlayRate(MontageConfig.PlayRate);
 	ASC->CurrentMontageSetNextSectionName(
 		MontageConfig.AttackSectionName,
 		MontageConfig.RecoverySectionName);
@@ -739,6 +767,9 @@ bool UAbilityTask_BossSlashDashExecution::CapturePreselectedDestination()
 		SurfaceNormalWorld).GetSafeNormal();
 	CommittedPath.CorridorRadius = FMath::Max(1.0f, DashHitRadius);
 	CommittedPath.InstanceId = NextPathInstanceId;
+	// Keep short passes sharp while preserving time to see the cut and the swept hit.
+	const float Distance = FVector::Dist(Boss->GetActorLocation(), Destination.GetLocation());
+	DashDuration = FMath::Min(DashDuration, FMath::Clamp(Distance / 2450.f, 0.22f, 0.42f));
 	return true;
 }
 

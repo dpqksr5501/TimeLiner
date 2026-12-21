@@ -1,4 +1,4 @@
-#include "GAS/Ability/Boss/GA_BossDashSlash.h"
+﻿#include "GAS/Ability/Boss/GA_BossDashSlash.h"
 #include "BossAI/SamuraiDashRecoveryComponent.h"
 #include "GAS/Tasks/AbilityTask_BossSlashDashExecution.h"
 
@@ -99,7 +99,7 @@ void UGA_BossDashSlash::ActivateAbility(const FGameplayAbilitySpecHandle Handle,
 		HandleExecutionFailed();
 		return;
 	}
-	if (!CommitAbility(Handle, ActorInfo, ActivationInfo) || !StartDashExecution()) HandleExecutionFailed();
+	if (!CommitAbility(Handle, ActorInfo, ActivationInfo) || !StartDashExecution(MontageConfig)) HandleExecutionFailed();
 }
 
 float UGA_BossDashSlash::GetWindupDuration() const
@@ -112,14 +112,14 @@ float UGA_BossDashSlash::GetWindupDuration() const
 	return FMath::Max(EntryDuration, DashWindupDuration);
 }
 
-bool UGA_BossDashSlash::StartDashExecution(float TotalWaitOverride, bool bSkipWindup, bool bSkipRecovery)
+bool UGA_BossDashSlash::StartDashExecution(const FDashSlashMontageConfig& PassConfig, float TotalWaitOverride, bool bSkipWindup, bool bSkipRecovery)
 {
 	AShipBossEnemy* Boss = GetBossAvatar();
 	if (!IsActive() || !Boss || !Boss->HasAuthority() || ExecutionTask) return false;
 	const float Coefficient = Boss->GetBalancedBossAttackCoefficient(AttackCoefficient, true);
 	// Open a new damage window once per dash so later steps may hit again.
 	if (!PrepareStrengthAttack(Coefficient)) return false;
-	ExecutionTask = UAbilityTask_BossSlashDashExecution::Execute(this, Boss, MontageConfig,
+	ExecutionTask = UAbilityTask_BossSlashDashExecution::Execute(this, Boss, PassConfig,
 		DashDuration, MinimumDashDistance, DashHitRadius, PathPresentation, ChargingGameplayCueTag,
 		TotalWaitOverride >= 0.f ? TotalWaitOverride : GetWindupDuration(),
 		bSkipWindup, bSkipRecovery);

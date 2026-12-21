@@ -94,39 +94,6 @@ bool UBossDeckPointSelector::SelectDashBeyondSnapshot(AShipBossEnemy& Boss,
 	return true;
 }
 
-bool UBossDeckPointSelector::SelectChainRelocation(AShipBossEnemy& Boss, const FBossTargetSnapshot& Target,
-	float DistanceBeyondPlayer, const FBossDestinationSelectionSettings& Settings,
-	AActor* IgnoredTarget, FDeckWalkLocation& Out)
-{
-	Out = FDeckWalkLocation();
-	AEnemyShip* Ship = Boss.GetHostShip();
-	const UDeckWalkAreaComponent* Area = IsValid(Ship) ? Ship->GetDeckWalkAreaComponent() : nullptr;
-	const UStaticMeshComponent* Frame = IsValid(Ship) ? Ship->GetDeckMeshComplex() : nullptr;
-	FDeckWalkLocation Current;
-	if (!Boss.HasAuthority() || !Area || !Frame || !Target.bValid || !Area->ResolveActorOnDeck(Boss, Current)) return false;
-	const FVector TargetWorld = Area->ToWorld(Target.LocalFloor);
-	const FVector Forward = Frame->GetComponentTransform().TransformVectorNoScale(Target.LocalForward).GetSafeNormal();
-	TArray<FDeckWalkLocation> Candidates;
-	Area->GetReachableLocations(Current, Candidates, false);
-	float Best = TNumericLimits<float>::Max();
-	for (const auto& Candidate : Candidates)
-	{
-		if (Candidate.SurfaceId != Target.SurfaceId || !Area->IsLocationAvailable(Candidate, Boss)) continue;
-		const FVector Position = Area->ToWorld(Candidate.LocalFloor);
-		if (FVector::VectorPlaneProject(Position - Boss.GetActorLocation(), Frame->GetUpVector()).Size() < Settings.MinimumTravelDistance
-			|| !IsPointBehindTarget(TargetWorld, Forward, Position, Frame->GetUpVector(), Settings.MaximumRearDot)) continue;
-		FDeckWalkLocation DashGoal;
-		if (!SelectDashBeyondSnapshot(Boss, Candidate, Target, DistanceBeyondPlayer, Settings, IgnoredTarget, DashGoal)) continue;
-		const float Score = FVector::DistSquared(Position, TargetWorld);
-		if (Score < Best || (FMath::IsNearlyEqual(Score, Best) && (Out.NodeIndex == INDEX_NONE || Candidate.NodeIndex < Out.NodeIndex)))
-		{
-			Best = Score;
-			Out = Candidate;
-		}
-	}
-	return Area->IsLocationValid(Out);
-}
-
 bool UBossDeckPointSelector::SelectDestinationLocation(
 	AEnemyShip* Ship, AActor* BossActor, AActor* Target, EBossDestinationPurpose Purpose,
 	EBossDestinationRelation Relation, const FBossDestinationSelectionSettings& Settings, FDeckWalkLocation& Out)

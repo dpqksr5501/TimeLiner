@@ -84,10 +84,6 @@ public:
 	static bool SelectDashBeyondSnapshot(AShipBossEnemy& Boss, const FDeckWalkLocation& Start,
 		const FBossTargetSnapshot& Target, float DistanceBeyondPlayer,
 		const FBossDestinationSelectionSettings& Settings, AActor* IgnoredTarget, FDeckWalkLocation& Out);
-	/** Rear-facing relocation candidates must also support this step's future dash. */
-	static bool SelectChainRelocation(AShipBossEnemy& Boss, const FBossTargetSnapshot& Target,
-		float DistanceBeyondPlayer, const FBossDestinationSelectionSettings& Settings,
-		AActor* IgnoredTarget, FDeckWalkLocation& Out);
 	/** Selects a validated ship-local location; manual anchors are only used for spawning. */
 	UFUNCTION(BlueprintCallable, Category = "Boss|Point", meta = (AutoCreateRefTerm = "Settings"))
 	static bool SelectDestinationLocation(

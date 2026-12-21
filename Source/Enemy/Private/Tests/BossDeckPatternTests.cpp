@@ -2,10 +2,27 @@
 
 #include "BossAI/BossDeckPatternComponent.h"
 #include "Animation/AnimMontage.h"
+#include "GAS/Ability/Boss/GA_BossChainSlashDash.h"
 #include "BossAI/ShipBossEnemy.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSamuraiPassMontageTest, "ArtisticSW.Enemy.BossDeckPatterns.SamuraiPassMontage",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSamuraiPassMontageTest::RunTest(const FString& Parameters)
+{
+	FDashSlashMontageConfig Base;
+	Base.Montage = NewObject<UAnimMontage>();
+	FChainSlashDashStepConfig Pass;
+	TestTrue(TEXT("Unconfigured pass uses the base cut"), Pass.ResolveMontage(Base).Montage == Base.Montage);
+	Pass.StepMontage = NewObject<UAnimMontage>();
+	const auto Selected = Pass.ResolveMontage(Base);
+	TestTrue(TEXT("Per-pass override is local"), Selected.Montage == Pass.StepMontage && Base.Montage != Selected.Montage);
+	TestEqual(TEXT("Section contract is preserved"), Selected.AttackSectionName, Base.AttackSectionName);
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBossDeckPatternGeometryTest, "ArtisticSW.Enemy.BossDeckPatterns.GeometryAndOptIn",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
