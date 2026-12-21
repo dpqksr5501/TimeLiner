@@ -61,6 +61,8 @@ struct ENEMY_API FBossDeckPatternSettings
 	TObjectPtr<UMaterialInterface> RogueAfterimageMaterial;
 	UPROPERTY(EditAnywhere, Category = "Rogue", meta = (EditCondition = "bRogueWake"))
 	TObjectPtr<USoundBase> RogueWakeSound;
+	UPROPERTY(EditAnywhere, Category = "Samurai")
+	TObjectPtr<UMaterialInterface> SamuraiTrailMaterial;
 	UPROPERTY(EditAnywhere, Category = "Samurai") bool bSamuraiGuard = false;
 	UPROPERTY(EditAnywhere, Category = "Samurai") bool bSamuraiRing = false;
 	UPROPERTY(EditAnywhere, Category = "Samurai", meta = (EditCondition = "bSamuraiGuard"))
@@ -136,6 +138,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Boss|Deck Patterns")
 	FBossDeckPatternCue GetCue() const { return Cue; }
 	static FBossDeckPatternCue MakeSamuraiCue(EBossDeckPattern Pattern, const FDeckWalkLocation& Floor);
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastSwordTrail(AEnemyShip* Ship, float StartTime, float Duration);
+	void UpdateSwordDraw(UMaterialInterface* Material, USoundBase* Sound, float LengthCm, float Flash, bool bCut);
+	void EndSwordDraw();
 	void NotifySummon(const ADeckEnemy& Crew);
 	float ServerTime() const;
 
@@ -159,6 +165,20 @@ private:
 	void StopSignalPose();
 	void UpdateAfterimage(float Progress);
 	void ClearAfterimage();
+	void TickSwordTrail();
+	void ClearSwordTrail();
+	TWeakObjectPtr<UStaticMeshComponent> DrawWeapon;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInterface> OriginalBlade;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> DrawingBlade;
+	int32 BladeSlot = INDEX_NONE;
+	bool bDrawSoundPlayed = false;
+	FTimerHandle TrailTimer;
+	TWeakObjectPtr<AEnemyShip> TrailShip;
+	FVector LastTrailPoint = FVector::ZeroVector;
+	float TrailCutoff = 0.f;
+	TArray<float> TrailTimes;
+	UPROPERTY(Transient) TArray<TObjectPtr<UPoseableMeshComponent>> TrailPoses;
+	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> TrailMaterials;
 	AShipBossEnemy* Boss() const;
 
 	UPROPERTY(ReplicatedUsing = OnRep_Cue) FBossDeckPatternCue Cue;

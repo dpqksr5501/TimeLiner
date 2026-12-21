@@ -20,6 +20,8 @@
 #include "DeckAI/DeckWalkAreaComponent.h"
 #include "Engine/World.h"
 #include "TimerManager.h"
+#include "Weapon/BaseWeapon.h"
+#include "Weapon/BaseWeaponComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/SkeletalMesh.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -621,6 +623,121 @@ void UBossDeckPatternComponent::StopSignalPose()
 	SignalCueTime = -1.f;
 }
 
+void UBossDeckPatternComponent::UpdateSwordDraw(UMaterialInterface* Material, USoundBase* Sound, float LengthCm, float Flash, bool bCut)
+{
+	auto* OwnerBoss = Boss();
+	auto* Weapons = IsValid(OwnerBoss) ? OwnerBoss->GetWeaponComponent().Get() : nullptr;
+	auto* Weapon = Weapons && Weapons->IsWeaponEquipped() ? Weapons->GetCurrentWeapon() : nullptr;
+	auto* Blade = IsValid(Weapon) ? Weapon->GetWeaponMesh() : nullptr;
+	if (DrawWeapon.Get() != Blade) EndSwordDraw();
+	if (!Blade || !Material || GetNetMode() == NM_DedicatedServer) return;
+	if (!DrawingBlade)
+	{
+		BladeSlot = Blade->GetMaterialIndex(TEXT("silver"));
+		if (BladeSlot == INDEX_NONE) return;
+		DrawWeapon = Blade;
+		OriginalBlade = Blade->GetMaterial(BladeSlot);
+		DrawingBlade = Blade->CreateDynamicMaterialInstance(BladeSlot, Material);
+		if (!DrawingBlade) { EndSwordDraw(); return; }
+	}
+	DrawingBlade->SetScalarParameterValue(TEXT("DrawLengthCm"), LengthCm);
+	DrawingBlade->SetScalarParameterValue(TEXT("Flash"), Flash);
+	if (bCut && !bDrawSoundPlayed && Sound)
+	{
+		bDrawSoundPlayed = true;
+		UGameplayStatics::PlaySoundAtLocation(this, Sound, Blade->GetComponentLocation(), 0.78f, 1.12f, 0.f,
+			GetSettings().PatternAttenuation.Get());
+	}
+}
+
+void UBossDeckPatternComponent::EndSwordDraw()
+{
+	if (auto* Blade = DrawWeapon.Get(); Blade && DrawingBlade && Blade->GetMaterial(BladeSlot) == DrawingBlade)
+		Blade->SetMaterial(BladeSlot, OriginalBlade);
+	DrawWeapon.Reset();
+	DrawingBlade = nullptr;
+	OriginalBlade = nullptr;
+	BladeSlot = INDEX_NONE;
+	bDrawSoundPlayed = false;
+}
+
+// Snapshot the visible mesh locally. The ship owns the reference frame, so the
+// trail follows pitch and roll without simulating extra characters or hits.
+void UBossDeckPatternComponent::MulticastSwordTrail_Implementation(AEnemyShip* Ship, float StartTime, float Duration)
+{
+	if (GetNetMode() == NM_DedicatedServer || !IsValid(Ship) || !GetSettings().SamuraiTrailMaterial
+		|| !Boss() || Ship != Boss()->GetHostShip() || StartTime + Duration <= ServerTime()) return;
+	ClearSwordTrail();
+	TrailShip = Ship;
+	TrailCutoff = StartTime + Duration;
+	GetWorld()->GetTimerManager().SetTimer(TrailTimer, this, &ThisClass::TickSwordTrail, 1.f / 30.f, true);
+	TickSwordTrail();
+}
+
+void UBossDeckPatternComponent::TickSwordTrail()
+{
+	constexpr float Lifetime = 0.16f;
+	const float Now = ServerTime();
+	AShipBossEnemy* OwnerBoss = Boss();
+	AEnemyShip* Ship = TrailShip.Get();
+	auto* Frame = Ship ? Ship->GetShipDeckMesh() : nullptr;
+	auto* Source = IsValid(OwnerBoss) ? OwnerBoss->GetMesh() : nullptr;
+	if (!IsValid(Frame) || !IsValid(Source) || !Source->GetSkeletalMeshAsset() || OwnerBoss->GetHostShip() != Ship
+		|| OwnerBoss->IsBossHidden() || OwnerBoss->GetHealthComponent()->IsDead() || Now >= TrailCutoff + Lifetime)
+	{
+		ClearSwordTrail();
+		return;
+	}
+	int32 Free = INDEX_NONE;
+	for (int32 Index = 0; Index < TrailTimes.Num(); ++Index)
+	{
+		if (!IsValid(TrailPoses[Index]) || !IsValid(TrailMaterials[Index])) { ClearSwordTrail(); return; }
+		const float Fade = FMath::SmoothStep(0.f, Lifetime, Now - TrailTimes[Index]);
+		TrailMaterials[Index]->SetScalarParameterValue(TEXT("Opacity"), 0.65f * (1.f - Fade));
+		if (Fade >= 1.f)
+		{
+			TrailPoses[Index]->SetVisibility(false);
+			Free = Index;
+		}
+	}
+	const FTransform Pose = Source->GetComponentTransform().GetRelativeTransform(Frame->GetComponentTransform());
+	if (Now >= TrailCutoff || (!TrailTimes.IsEmpty() && FVector::DistSquared(Pose.GetLocation(), LastTrailPoint) < FMath::Square(85.f))) return;
+	if (Free == INDEX_NONE)
+	{
+		if (TrailTimes.Num() >= 3) return;
+		auto* Ghost = NewObject<UPoseableMeshComponent>(Ship);
+		Ghost->SetupAttachment(Frame);
+		Ghost->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Ghost->SetGenerateOverlapEvents(false);
+		Ghost->SetCanEverAffectNavigation(false);
+		Ghost->SetCastShadow(false);
+		Ghost->SetSkinnedAssetAndUpdate(Source->GetSkeletalMeshAsset(), true);
+		auto* Tint = UMaterialInstanceDynamic::Create(GetSettings().SamuraiTrailMaterial, Ghost);
+		if (!Tint) { Ghost->DestroyComponent(); ClearSwordTrail(); return; }
+		for (int32 Slot = 0; Slot < Source->GetNumMaterials(); ++Slot) Ghost->SetMaterial(Slot, Tint);
+		Ghost->RegisterComponent();
+		TrailPoses.Add(Ghost);
+		TrailMaterials.Add(Tint);
+		Free = TrailTimes.Add(Now);
+	}
+	TrailPoses[Free]->SetRelativeTransform(Pose);
+	TrailPoses[Free]->CopyPoseFromSkeletalComponent(Source);
+	TrailPoses[Free]->SetVisibility(true);
+	TrailMaterials[Free]->SetScalarParameterValue(TEXT("Opacity"), 0.65f);
+	TrailTimes[Free] = Now;
+	LastTrailPoint = Pose.GetLocation();
+}
+
+void UBossDeckPatternComponent::ClearSwordTrail()
+{
+	if (GetWorld()) GetWorld()->GetTimerManager().ClearTimer(TrailTimer);
+	for (auto& Ghost : TrailPoses) if (IsValid(Ghost)) Ghost->DestroyComponent();
+	TrailPoses.Reset();
+	TrailMaterials.Reset();
+	TrailTimes.Reset();
+	TrailShip.Reset();
+}
+
 void UBossDeckPatternComponent::UpdateAfterimage(float Progress)
 {
 	AShipBossEnemy* OwnerBoss = Boss();
@@ -897,6 +1014,8 @@ void UBossDeckPatternComponent::DrawCue(const FBossDeckPatternCue& Shape, float 
 
 void UBossDeckPatternComponent::EndPlay(const EEndPlayReason::Type Reason)
 {
+	EndSwordDraw();
+	ClearSwordTrail();
 	ClearAfterimage();
 	StopSignalPose();
 	if (IsValid(Warning)) Warning->DestroyComponent();
