@@ -1,5 +1,6 @@
-#include "Combat/PlayerAimComponent.h"
+﻿#include "Combat/PlayerAimComponent.h"
 #include "Combat/PlayerBowAimResolver.h"
+#include "Combat/PlayerBowShotPreparation.h"
 #include "BasePlayer.h"
 #include "BasePlayerController.h"
 
@@ -92,7 +93,7 @@ bool UPlayerAimComponent::TryGetShotResolution(const FGuid& ShotId, bool& OutSuc
 	return ShotId.IsValid() && ShotId == ActiveShotId && bShotResolved;
 }
 
-bool UPlayerAimComponent::CaptureShotView(const FGuid& ShotId)
+bool UPlayerAimComponent::CaptureShotView(const FGuid& ShotId, const AActor* Weapon, const FVector& Muzzle)
 {
 	ABasePlayer* Pawn = Cast<ABasePlayer>(GetOwner());
 	if (!Pawn || !Pawn->IsLocallyControlled() || ShotId != ActiveShotId || !ShotId.IsValid()) return false;
@@ -100,6 +101,7 @@ bool UPlayerAimComponent::CaptureShotView(const FGuid& ShotId)
 	FPlayerShotView View;
 	if (!CaptureCurrentView(View)) return false;
 	View.ShotId = ShotId;
+	EncodeShotView(View, Weapon, Muzzle);
 	if (!ValidateView(View)) return false;
 	if (!Pawn->HasAuthority())
 	{
@@ -110,6 +112,21 @@ bool UPlayerAimComponent::CaptureShotView(const FGuid& ShotId)
 	}
 	AcceptView(View);
 	return bHasView;
+}
+
+void UPlayerAimComponent::EncodeShotView(FPlayerShotView& View, const AActor* Weapon, const FVector& Muzzle) const
+{
+	// Ship cover must stay on the same camera ray until the server retraces it.
+	// Only shot preparation decides flight policy, independently of the ray's space.
+	AActor* Ship = PlayerBowShotPreparation::GetSupportedShip(GetOwner());
+	FVector Point, Direction;
+	FHitResult Surface;
+	if (!Ship || !TraceView(View, Weapon, Muzzle, Point, Direction, Surface)) return;
+	if (Surface.GetActor() != Ship && !PlayerBowShotPreparation::IsDeckTarget(GetOwner(), Surface)) return;
+	View.bShipRelative = true;
+	View.Ship = Ship;
+	View.Origin = Ship->GetActorTransform().InverseTransformPositionNoScale(View.Origin);
+	View.Direction = Ship->GetActorTransform().InverseTransformVectorNoScale(Direction);
 }
 
 bool UPlayerAimComponent::CaptureCurrentView(FPlayerShotView& View) const
@@ -131,16 +148,30 @@ bool UPlayerAimComponent::CaptureCurrentView(FPlayerShotView& View) const
 	return !Origin.ContainsNaN() && !Direction.ContainsNaN() && !Direction.IsNearlyZero();
 }
 
+bool UPlayerAimComponent::ResolveWorldView(const FPlayerShotView& View, FVector& Origin, FVector& Direction) const
+{
+	Origin = View.Origin;
+	Direction = View.Direction;
+	if (View.bShipRelative)
+	{
+		if (!IsValid(View.Ship.Get()) || View.Ship.Get() != PlayerBowShotPreparation::GetSupportedShip(GetOwner())) return false;
+		const FTransform& Frame = View.Ship->GetActorTransform();
+		Origin = Frame.TransformPositionNoScale(Origin);
+		Direction = Frame.TransformVectorNoScale(Direction);
+	}
+	else if (View.Ship) return false;
+	return !Origin.ContainsNaN() && !Direction.ContainsNaN() && FMath::IsNearlyEqual(Direction.SizeSquared(), 1.0, 0.01);
+}
+
 bool UPlayerAimComponent::ValidateView(const FPlayerShotView& View) const
 {
 	const APawn* Pawn = Cast<APawn>(GetOwner());
-	const FVector Direction = View.Direction;
+	FVector Origin, Direction;
 	const double Age = ProjectileShotPreparation::GetServerTime(GetWorld()) - View.SampleServerTime;
-	if (!Pawn || !GetWorld() || !View.ShotId.IsValid() || View.Origin.ContainsNaN()
-		|| Direction.ContainsNaN() || !FMath::IsNearlyEqual(Direction.SizeSquared(), 1.0, 0.01)
+	if (!Pawn || !GetWorld() || !View.ShotId.IsValid() || !ResolveWorldView(View, Origin, Direction)
 		|| !FMath::IsFinite(Age) || Age < -MaxFutureViewTime || Age > MaxShotViewAge
 		|| !FMath::IsFinite(TraceDistance) || TraceDistance < 100.0f) return false;
-	return FVector::DistSquared(View.Origin, Pawn->GetPawnViewLocation()) <= FMath::Square(MaxViewOriginDistance)
+	return FVector::DistSquared(Origin, Pawn->GetPawnViewLocation()) <= FMath::Square(MaxViewOriginDistance)
 		&& FVector::DotProduct(Direction, Pawn->GetBaseAimRotation().Vector())
 			>= FMath::Cos(FMath::DegreesToRadians(MaxViewAngleDegrees));
 }
@@ -159,13 +190,14 @@ void UPlayerAimComponent::AcceptView(const FPlayerShotView& View)
 	bHasView = true;
 	const IConsoleVariable* Debug = IConsoleManager::Get().FindConsoleVariable(TEXT("sw.Projectile.DebugLaunch"));
 	if (Debug && Debug->GetInt() != 0)
-		UE_LOG(LogTemp, Display, TEXT("[ProjectileAim] Id=%s Role=%d Sample=%.3f Received=%.3f Origin=%s Direction=%s"),
+		UE_LOG(LogTemp, Display, TEXT("[ProjectileAim] Id=%s Role=%d Sample=%.3f Received=%.3f Space=%s Ship=%s Origin=%s Direction=%s"),
 			*View.ShotId.ToString(), int32(GetOwner()->GetLocalRole()), View.SampleServerTime,
-			ProjectileShotPreparation::GetServerTime(GetWorld()), *FVector(View.Origin).ToString(), *FVector(View.Direction).ToString());
+			ProjectileShotPreparation::GetServerTime(GetWorld()), View.bShipRelative ? TEXT("Ship") : TEXT("World"),
+			*GetNameSafe(View.Ship.Get()), *FVector(View.Origin).ToString(), *FVector(View.Direction).ToString());
 }
 
 EPlayerShotAimResult UPlayerAimComponent::ResolveShotAim(const FGuid& ShotId, const AActor* Weapon, const FVector& Muzzle,
-	FVector& OutTarget, FVector& OutViewDirection, double& OutAimTime) const
+	FVector& OutTarget, FVector& OutViewDirection, double& OutAimTime, FHitResult& OutSurface) const
 {
 	OutTarget = FVector::ZeroVector;
 	OutViewDirection = FVector::ZeroVector;
@@ -177,24 +209,26 @@ EPlayerShotAimResult UPlayerAimComponent::ResolveShotAim(const FGuid& ShotId, co
 	if (!GetWorld() || !FMath::IsFinite(Age) || Age > MaxShotViewAge || Age < -MaxFutureViewTime)
 		return EPlayerShotAimResult::Rejected;
 	OutAimTime = ShotView.SampleServerTime;
-	return TraceView(ShotView, Weapon, Muzzle, OutTarget, OutViewDirection)
+	return TraceView(ShotView, Weapon, Muzzle, OutTarget, OutViewDirection, OutSurface)
 		? EPlayerShotAimResult::Ready : EPlayerShotAimResult::Rejected;
 }
 
 bool UPlayerAimComponent::TraceView(const FPlayerShotView& View, const AActor* Weapon, const FVector& Muzzle,
-	FVector& OutTarget, FVector& OutViewDirection) const
+	FVector& OutTarget, FVector& OutViewDirection, FHitResult& OutSurface) const
 {
-	return PlayerBowAimResolver::Resolve(GetWorld(), GetOwner(), Weapon, Muzzle,
-		View.Origin, View.Direction, TraceDistance, View.ShotId, OutTarget, OutViewDirection);
+	FVector Origin, Direction;
+	return ResolveWorldView(View, Origin, Direction)
+		&& PlayerBowAimResolver::Resolve(GetWorld(), GetOwner(), Weapon, Muzzle,
+		Origin, Direction, TraceDistance, View.ShotId, OutTarget, OutViewDirection, &OutSurface);
 }
 
 bool UPlayerAimComponent::ResolveCurrentAim(const AActor* Weapon, const FVector& Muzzle, FVector& OutTarget,
-	FVector& OutDirection, double& OutTime) const
+	FVector& OutDirection, double& OutTime, FHitResult& OutSurface) const
 {
 	FPlayerShotView View;
 	if (!GetWorld() || !FMath::IsFinite(TraceDistance) || TraceDistance < 100.0f || !CaptureCurrentView(View)) return false;
 	OutTime = View.SampleServerTime;
-	return TraceView(View, Weapon, Muzzle, OutTarget, OutDirection);
+	return TraceView(View, Weapon, Muzzle, OutTarget, OutDirection, OutSurface);
 }
 
 void UPlayerAimComponent::SetObstructionQuery(FPlayerAimObstructionQuery Query)

@@ -1,14 +1,15 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "ProjectileLaunchTypes.generated.h"
 
-/** Fixed by the weapon's shot preparation. Player bows always use PhysicalInheritance. */
+/** Fixed by the weapon's shot preparation. DeckLine follows a rigid frame until the original aim distance. */
 UENUM(BlueprintType)
 enum class EProjectileVelocityPolicy : uint8
 {
 	WorldAim,
-	PhysicalInheritance
+	PhysicalInheritance,
+	DeckLine
 };
 
 USTRUCT(BlueprintType)
@@ -44,6 +45,10 @@ struct ARTISTICSWCORE_API FProjectileShotSnapshot
 	/** Enemy diagnostic sample; never implicitly added by spawning or flight. */
 	FVector ShooterVelocity = FVector::ZeroVector;
 	FName CarrierName;
+	/** Rigid, unscaled launch coordinates. Never retain the aimed character. */
+	TWeakObjectPtr<AActor> FlightFrame;
+	FVector LocalOrigin = FVector::ZeroVector;
+	FVector LocalDirection = FVector::ZeroVector;
 	double CommitServerTime = 0.0;
 	uint64 CommitFrame = 0;
 	bool bHasMotionSample = false;

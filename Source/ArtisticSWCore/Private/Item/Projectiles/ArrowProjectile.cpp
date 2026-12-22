@@ -1,4 +1,4 @@
-#include "Item/Projectiles/ArrowProjectile.h"
+﻿#include "Item/Projectiles/ArrowProjectile.h"
 #include "Components/CombatHurtboxComponent.h"
 
 #include "AbilitySystemBlueprintLibrary.h"
@@ -352,6 +352,12 @@ bool AArrowProjectile::LaunchShot(const FProjectileShotSnapshot& Shot)
 	if (FMath::IsNearlyZero(WorldGravity) && !FMath::IsNearlyZero(Shot.Input.GravityZ)) return false;
 	FlightGravityScale = FMath::IsNearlyZero(WorldGravity) ? 0.0f : Shot.Input.GravityZ / WorldGravity;
 	LaunchArrow(Shot.WorldVelocity);
+	if (Shot.Input.Profile.VelocityPolicy == EProjectileVelocityPolicy::DeckLine)
+	{
+		auto* Movement = Cast<UArrowProjectileMovementComponent>(ProjectileMovementComp);
+		if (!Movement || !Shot.FlightFrame.IsValid()) return false;
+		Movement->StartDeckLine(Shot);
+	}
 	ProjectileShotPreparation::DebugShot(*this, Shot);
 	return true;
 }

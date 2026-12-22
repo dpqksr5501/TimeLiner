@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 
@@ -10,5 +10,5 @@ namespace PlayerBowAimResolver
 {
 	CLASSFEATURE_API bool Resolve(const UWorld* World, const AActor* Shooter, const AActor* Weapon,
 		const FVector& Muzzle, const FVector& ViewOrigin, const FVector& ViewDirection,
-		double TraceDistance, const FGuid& ShotId, FVector& OutAimPoint, FVector& OutViewDirection);
+		double TraceDistance, const FGuid& ShotId, FVector& OutAimPoint, FVector& OutViewDirection, FHitResult* OutSurface = nullptr);
 }

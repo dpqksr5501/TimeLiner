@@ -1,4 +1,4 @@
-#include "Attacker/GA_BowAimFire.h"
+﻿#include "Attacker/GA_BowAimFire.h"
 #include "Equipment/WeaponDefinition.h"
 
 #include "AbilitySystemComponent.h"
@@ -154,24 +154,16 @@ void UGA_BowAimFire::EndAbility(
 
 void UGA_BowAimFire::OnLeftClickPressed(FGameplayEventData Payload)
 {
-	if (!IsAimSessionActive() || bFinishingShot || !CachedBowComponent || bIsDrawing || bIsFullyDrawn)
-	{
-		return;
-	}
+	if (!IsAimSessionActive() || bFinishingShot || !CachedBowComponent || bIsDrawing) return;
 
 	if (bIsReleaseInProgress)
 	{
-		if (bHasFiredCurrentShot)
-		{
-			// The previous arrow already launched; cancel release recoil and immediately start drawing the next arrow
-			FinishShot();
-		}
-		else
-		{
-			// Arrow is still waiting to fire from release notify
-			return;
-		}
+		// Release keeps the full-draw flag through recoil. Only a confirmed shot may be interrupted.
+		if (bReleaseQueued || !bHasFiredCurrentShot) return;
+		FinishShot();
+		if (!IsAimSessionActive() || !CachedBowComponent) return;
 	}
+	else if (bIsFullyDrawn) return;
 
 	const ABasePlayer* AvatarPlayer = Cast<ABasePlayer>(GetAvatarActorFromActorInfo());
 	FTransform ArrowSpawnTransform;
@@ -519,14 +511,15 @@ bool UGA_BowAimFire::IsAimPathObstructed() const
 	const UClass* SpawnClass = CachedBow->GetSpawnClass();
 	if (!SpawnClass || !SpawnClass->IsChildOf(APlayerArrowProjectile::StaticClass())) return false;
 	const AArrowProjectile* Defaults = SpawnClass->GetDefaultObject<AArrowProjectile>();
+	FHitResult Surface;
 	FProjectileShotInput Input;
 	Input.ShotId = FGuid(0, 0, 0, 1); // Local preview only; never queued, sent or spawned.
 	Input.Speed = Defaults->ResolveInitialLaunchSpeed(CachedBowComponent->GetFireSpeed(CachedBowComponent->GetDrawAlpha()));
 	Input.GravityZ = GetWorld()->GetGravityZ() * PlayerBowShotPreparation::GetGravityScale(Defaults->GetFlightGravityScale());
 	if (!CachedBow->TryGetArrowSpawnTransform(Input.MuzzleTransform)
-		|| !Player->GetAimComponent()->ResolveCurrentAim(CachedBow, Input.MuzzleTransform.GetLocation(), Input.AimPoint, Input.AimDirection, Input.AimServerTime)) return false;
+		|| !Player->GetAimComponent()->ResolveCurrentAim(CachedBow, Input.MuzzleTransform.GetLocation(), Input.AimPoint, Input.AimDirection, Input.AimServerTime, Surface)) return false;
 	FProjectileShotSnapshot Shot;
-	if (!PlayerBowShotPreparation::Prepare(Player, Input, Shot)) return false;
+	if (!PlayerBowShotPreparation::Prepare(Player, Input, Shot, Surface)) return false;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(BowAimClearance), false, Player);
 	Params.bFindInitialOverlaps = true;
 	Params.AddIgnoredActor(CachedBow);
@@ -561,8 +554,6 @@ EProjectileShotCommit UGA_BowAimFire::CommitReleaseShot(FGuid ShotId)
 
 	UPlayerAimComponent* Aim = Player->GetAimComponent();
 	if (!Aim) return EProjectileShotCommit::Rejected;
-	if (Player->IsLocallyControlled() && !Aim->CaptureShotView(PendingShotId))
-		return EProjectileShotCommit::Rejected;
 	if (!Player->HasAuthority() && bLocalShotPresented)
 	{
 		bool bSucceeded = false;
@@ -571,13 +562,16 @@ EProjectileShotCommit UGA_BowAimFire::CommitReleaseShot(FGuid ShotId)
 		return bSucceeded ? EProjectileShotCommit::Succeeded : EProjectileShotCommit::Rejected;
 	}
 
+	FHitResult Surface;
 	FProjectileShotInput Input;
 	Input.ShotId = PendingShotId;
 	UClass* SpawnClass = CachedBow->GetSpawnClass();
 	if (!SpawnClass || !SpawnClass->IsChildOf(APlayerArrowProjectile::StaticClass())
 		|| !CachedBow->TryGetArrowSpawnTransform(Input.MuzzleTransform)) return EProjectileShotCommit::Rejected;
+	if (Player->IsLocallyControlled() && !Aim->CaptureShotView(PendingShotId, CachedBow, Input.MuzzleTransform.GetLocation()))
+		return EProjectileShotCommit::Rejected;
 	const EPlayerShotAimResult AimResult = Aim->ResolveShotAim(PendingShotId, CachedBow, Input.MuzzleTransform.GetLocation(),
-		Input.AimPoint, Input.AimDirection, Input.AimServerTime);
+		Input.AimPoint, Input.AimDirection, Input.AimServerTime, Surface);
 	if (AimResult == EPlayerShotAimResult::Pending) return EProjectileShotCommit::Pending;
 	if (AimResult != EPlayerShotAimResult::Ready) return EProjectileShotCommit::Rejected;
 
@@ -585,7 +579,7 @@ EProjectileShotCommit UGA_BowAimFire::CommitReleaseShot(FGuid ShotId)
 	Input.Speed = Defaults->ResolveInitialLaunchSpeed(PendingReleaseFireSpeed);
 	Input.GravityZ = GetWorld()->GetGravityZ() * PlayerBowShotPreparation::GetGravityScale(Defaults->GetFlightGravityScale());
 	FProjectileShotSnapshot Shot;
-	if (!PlayerBowShotPreparation::Prepare(Player, Input, Shot))
+	if (!PlayerBowShotPreparation::Prepare(Player, Input, Shot, Surface))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("[PlayerBowShot] Invalid launch input or unavailable supported ship motion Id=%s"), *PendingShotId.ToString());
 		return EProjectileShotCommit::Rejected;

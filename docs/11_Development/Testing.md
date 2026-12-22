@@ -15,6 +15,7 @@
 - [CraftingPipelineTests.cpp](../../Source/ClassFeature/Private/Tests/CraftingPipelineTests.cpp)
 - [ShipNetworkPhysicsInputTests.cpp](../../Source/WaterAndShip/Private/Tests/ShipNetworkPhysicsInputTests.cpp)
 - [PlayerArrowCollisionTests.cpp](../../Source/ArtisticSWCore/Private/Tests/PlayerArrowCollisionTests.cpp)
+- [PlayerBowLaunchTests.cpp](../../Source/ClassFeature/Private/Tests/PlayerBowLaunchTests.cpp) · [갑판 조준과 비행 점검](../02_Combat/Weapon.md#움직이는-갑판에서-활-쏘기)
 - [ChestProgressionPipelineTests.cpp](../../Source/ClassFeature/Private/Tests/ChestProgressionPipelineTests.cpp)
 
 [전체 목차](../README.md) · [상태 진단과 개발 옵션](../11_Development/Debugging.md) · [성능 측정과 비교](../11_Development/Profiling.md)

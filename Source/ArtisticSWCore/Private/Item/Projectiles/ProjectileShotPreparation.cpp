@@ -1,4 +1,4 @@
-#include "Item/Projectiles/ProjectileShotPreparation.h"
+﻿#include "Item/Projectiles/ProjectileShotPreparation.h"
 
 #include "Item/Projectiles/ArrowProjectile.h"
 #include "DrawDebugHelpers.h"
@@ -26,14 +26,15 @@ void ProjectileShotPreparation::DebugShot(const AArrowProjectile& Arrow, const F
 	const IConsoleVariable* Debug = IConsoleManager::Get().FindConsoleVariable(TEXT("sw.Projectile.DebugLaunch"));
 	if (!Debug || Debug->GetInt() == 0 || !Arrow.GetWorld()) return;
 	const AActor* Shooter = Arrow.GetInstigator();
-	UE_LOG(LogTemp, Display, TEXT("[ProjectileShot] Id=%s Shooter=%s Role=%d Frame=%llu AimTime=%.3f CommitTime=%.3f Age=%.3f Policy=%s Carrier=%s MotionValid=%d Muzzle=%s Aim=%s FireSpeed=%.2f InheritedV=%s ShooterV=%s WorldV=%s Gravity=%.2f"),
+	const bool bDeck = Shot.Input.Profile.VelocityPolicy == EProjectileVelocityPolicy::DeckLine;
+	UE_LOG(LogTemp, Display, TEXT("[ProjectileShot] Id=%s Shooter=%s Role=%d Frame=%llu AimTime=%.3f CommitTime=%.3f Age=%.3f Policy=%s Carrier=%s MotionValid=%d Muzzle=%s Aim=%s FireSpeed=%.2f InheritedV=%s ShooterV=%s LaunchV=%s Gravity=%.2f FreeFlightGravity=%.2f"),
 		*Shot.Input.ShotId.ToString(), *GetNameSafe(Shooter), Shooter ? int32(Shooter->GetLocalRole()) : -1,
 		Shot.CommitFrame, Shot.Input.AimServerTime, Shot.CommitServerTime,
 		Shot.CommitServerTime - Shot.Input.AimServerTime,
-		Shot.Input.Profile.VelocityPolicy == EProjectileVelocityPolicy::WorldAim ? TEXT("WorldAim") : TEXT("PhysicalInheritance"),
+		bDeck ? TEXT("DeckLine") : Shot.Input.Profile.VelocityPolicy == EProjectileVelocityPolicy::WorldAim ? TEXT("WorldAim") : TEXT("PhysicalInheritance"),
 		*Shot.CarrierName.ToString(), Shot.bHasMotionSample, *Shot.SpawnTransform.GetLocation().ToString(),
 		*Shot.Input.AimPoint.ToString(), Shot.Input.Speed, *Shot.InheritedVelocity.ToString(),
-		*Shot.ShooterVelocity.ToString(), *Shot.WorldVelocity.ToString(), Shot.Input.GravityZ);
+		*Shot.ShooterVelocity.ToString(), *Shot.WorldVelocity.ToString(), bDeck ? 0.0 : Shot.Input.GravityZ, Shot.Input.GravityZ);
 
 	const UWorld* World = Arrow.GetWorld();
 	const FVector Origin = Shot.SpawnTransform.GetLocation();
@@ -44,6 +45,12 @@ void ProjectileShotPreparation::DebugShot(const AArrowProjectile& Arrow, const F
 	DrawDebugBox(World, Origin, Arrow.GetCollisionHalfExtent(), Shot.SpawnTransform.GetRotation(), FColor::Green, false, 3.0f);
 	DrawDebugBox(World, Origin, Arrow.GetObstacleCollisionHalfExtent(), Shot.SpawnTransform.GetRotation(), FColor::Orange, false, 3.0f);
 	DrawDebugPoint(World, Shot.Input.AimPoint, 12.0f, FColor::White, false, 3.0f);
+	if (bDeck)
+	{
+		// The release-frame reference line ends at the aimed surface. Future hull poses are unknown.
+		DrawDebugLine(World, Origin, Shot.Input.AimPoint, FColor::Magenta, false, 3.0f);
+		return;
+	}
 	FVector Previous = Origin;
 	for (int32 Index = 1; Index <= 30; ++Index)
 	{

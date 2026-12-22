@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "Abilities/GameplayAbilityTargetTypes.h"
@@ -31,6 +31,10 @@ struct CLASSFEATURE_API FPlayerShotView
 	UPROPERTY()
 	FGuid ShotId;
 	UPROPERTY()
+	bool bShipRelative = false;
+	UPROPERTY()
+	TObjectPtr<AActor> Ship = nullptr;
+	UPROPERTY()
 	FVector_NetQuantize10 Origin = FVector::ZeroVector;
 	UPROPERTY()
 	FVector_NetQuantizeNormal Direction = FVector::ForwardVector;
@@ -50,16 +54,16 @@ public:
 	UPlayerAimComponent();
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* TickFunction) override;
 	void SetObstructionQuery(FPlayerAimObstructionQuery Query);
-	bool ResolveCurrentAim(const AActor* Weapon, const FVector& Muzzle, FVector& OutTarget, FVector& OutDirection, double& OutTime) const;
+	bool ResolveCurrentAim(const AActor* Weapon, const FVector& Muzzle, FVector& OutTarget, FVector& OutDirection, double& OutTime, FHitResult& OutSurface) const;
 	bool CreateReleaseRequest(FGameplayEventData& EventData) const;
 	bool BeginShot(const FGameplayEventData& EventData, FGuid& OutShotId);
 	void EndShot(const FGuid& ShotId);
 	void CompleteShot(const FGuid& ShotId, bool bSucceeded);
 	bool TryGetShotResolution(const FGuid& ShotId, bool& OutSucceeded) const;
 	/** Called by the late release phase on the owning player. Captures/sends at most once. */
-	bool CaptureShotView(const FGuid& ShotId);
+	bool CaptureShotView(const FGuid& ShotId, const AActor* Weapon, const FVector& Muzzle);
 	EPlayerShotAimResult ResolveShotAim(const FGuid& ShotId, const AActor* Weapon, const FVector& Muzzle,
-		FVector& OutTarget, FVector& OutViewDirection, double& OutAimTime) const;
+		FVector& OutTarget, FVector& OutViewDirection, double& OutAimTime, FHitResult& OutSurface) const;
 	/** UI feedback for the last release; the collision resolver remains authoritative. */
 	void ReportShotObstruction(bool bBlocked);
 	UFUNCTION(BlueprintPure, Category="Combat|Aim")
@@ -67,12 +71,15 @@ public:
 
 protected:
 	friend class ABasePlayerController;
+	friend class FPlayerBowDeckViewTest;
+	void EncodeShotView(FPlayerShotView& View, const AActor* Weapon, const FVector& Muzzle) const;
+	bool ResolveWorldView(const FPlayerShotView& View, FVector& Origin, FVector& Direction) const;
 	UFUNCTION(Client, Reliable)
 	void ClientResolveShot(const FGuid& ShotId, bool bSucceeded);
 	bool ValidateView(const FPlayerShotView& View) const;
 	void AcceptView(const FPlayerShotView& View);
 	bool CaptureCurrentView(FPlayerShotView& OutView) const;
-	bool TraceView(const FPlayerShotView& View, const AActor* Weapon, const FVector& Muzzle, FVector& OutTarget, FVector& OutDirection) const;
+	bool TraceView(const FPlayerShotView& View, const AActor* Weapon, const FVector& Muzzle, FVector& OutTarget, FVector& OutDirection, FHitResult& OutSurface) const;
 
 	UPROPERTY(EditDefaultsOnly, Category="Aim|Validation", meta=(ClampMin="0.1"))
 	float MaxShotViewAge = 1.0f;
@@ -87,6 +94,7 @@ protected:
 
 private:
 	FGuid ActiveShotId;
+	UPROPERTY(Transient)
 	FPlayerShotView ShotView;
 	bool bHasView = false;
 	bool bViewRejected = false;

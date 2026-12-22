@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "CollisionQueryParams.h"
@@ -25,5 +25,5 @@ namespace ArrowCollisionQuery
 		const FQuat& Rotation, const FVector& HalfExtent, const FCollisionQueryParams& Params, FHitResult& OutHit);
 	/** Resolves the earliest obstacle or eligible character contact for one simulation substep. */
 	ARTISTICSWCORE_API bool SweepFlight(const AArrowProjectile& Arrow, const FVector& Start, const FVector& End,
-		const FQuat& Rotation, FHitResult& OutHit);
+		const FQuat& Rotation, FHitResult& OutHit, EQueryMobilityType Mobility = EQueryMobilityType::Any);
 }

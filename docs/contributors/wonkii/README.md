@@ -32,6 +32,7 @@
 
 | 문서 | 상태 | 최종 갱신 |
 | --- | --- | --- |
+| [움직이는 갑판에서 플레이어 화살의 직선 비행 계획](plans/PlayerArrowDeckFlight_2026-12-20.md) | 완료 | 2026-12-20 |
 | [여러 목표와 조종 상황별 HUD 설계](plans/Multi_Objective_HUD_2026-12-14.md) | 완료 | 2026-12-14 |
 | [레벨 진입 목표 HUD 설계](plans/Level_Objective_HUD_2026-12-14.md) | 완료 | 2026-12-14 |
 | [`wonkii` 전용 문서 분리 및 AI 규칙 적용 계획](plans/Agent_Docs_Separation_Plan_2026-12-11.md) | 완료 | 2026-12-11 |
@@ -43,6 +44,7 @@
 
 | 문서 | 상태 | 최종 갱신 |
 | --- | --- | --- |
+| [플레이어 화살의 갑판 직선 비행과 검증](impl/PlayerArrowDeckFlight_2026-12-20.md) | 완료 | 2026-12-20 |
 | [Unreal MCP와 Codex 로컬 연동](impl/Unreal_MCP_Codex_Setup_2026-12-13.md) | 완료 | 2026-12-14 |
 | [Dedicated Server 조타 Network Physics 수정](impl/DedicatedServer_Helm_NetworkPhysics_Fix_2026-12-12.md) | 완료 | 2026-12-12 |
 

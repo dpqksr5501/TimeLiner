@@ -1,4 +1,4 @@
-#if WITH_DEV_AUTOMATION_TESTS
+﻿#if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
 #include "PlayerLifeTestWorld.h"
 #include "Attacker/GA_BowAimFire.h"
@@ -40,7 +40,7 @@ bool FPlayerBowInterruptionLifecycleTest::RunTest(const FString& Parameters)
  TestTrue(TEXT("Production bow can be cancelled by hits"), BowClass->GetDefaultObject<UGA_BowAimFire>()->GetAssetTags().HasTagExact(GameplayAbility_InterruptibleByHit));
  const auto Handle = ASC->GiveAbility(FGameplayAbilitySpec(BowClass, 1, INDEX_NONE, Bow));
  const auto HitHandle = ASC->GiveAbility(FGameplayAbilitySpec(HitClass, 1));
- for (int32 Stage = 0; Stage < 4; ++Stage)
+ for (int32 Stage = 0; Stage < 5; ++Stage)
  {
   ASC->FindAbilitySpecFromHandle(Handle)->InputPressed = true;
   if (!TestTrue(TEXT("Aim activates again"), ASC->TryActivateAbility(Handle))) return false;
@@ -68,6 +68,25 @@ bool FPlayerBowInterruptionLifecycleTest::RunTest(const FString& Parameters)
     Ability->BeginRelease(Release);
     Ability->QueueReleaseShot();
     TestTrue(TEXT("Release is queued before hit"), Ability->bReleaseQueued);
+    const FGuid QueuedId = Ability->PendingShotId;
+    Ability->OnLeftClickPressed(FGameplayEventData());
+    TestTrue(TEXT("Press cannot replace a pending release"), Ability->bReleaseQueued
+     && !Ability->bIsDrawing && Ability->PendingShotId == QueuedId);
+    if (Stage == 4)
+    {
+     // Model successful commit after the queue drops its request, before recoil finishes.
+     if (!Ability->ShotComponent.IsValid()) return false;
+     Ability->ShotComponent->Cancel(QueuedId);
+     Ability->bHasFiredCurrentShot = true;
+     Ability->OnShotCommitted(true, QueuedId);
+     TestTrue(TEXT("Committed recoil still holds full draw"), Ability->bIsFullyDrawn && Ability->bIsReleaseInProgress);
+     Ability->OnLeftClickPressed(FGameplayEventData());
+     TestTrue(TEXT("Press during committed recoil starts another draw in the same aim session"),
+      Ability->IsAimSessionActive() && Ability->bIsDrawing && !Ability->bIsFullyDrawn
+      && !Ability->bIsReleaseInProgress && !Ability->PendingShotId.IsValid());
+     TestEqual(TEXT("Release tag cleared on redraw"), ASC->GetTagCount(State_Bow_Releasing), 0);
+     TestEqual(TEXT("Exactly one new drawing tag"), ASC->GetTagCount(State_Bow_Drawing), 1);
+    }
    }
   }
   auto* OldTask = Ability->BowMontageTask.Get();

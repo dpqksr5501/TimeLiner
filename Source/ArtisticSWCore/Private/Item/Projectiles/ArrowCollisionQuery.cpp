@@ -1,4 +1,4 @@
-#include "Item/Projectiles/ArrowCollisionQuery.h"
+﻿#include "Item/Projectiles/ArrowCollisionQuery.h"
 
 #include "Item/Projectiles/ArrowProjectile.h"
 #include "Item/Projectiles/ProjectileLaunchTypes.h"
@@ -13,15 +13,23 @@
 namespace
 {
 	// Single queries stop at the first blocker. Retry from the same origin after
-	// excluding ONLY bounds components, so walls behind them and initial overlaps remain visible.
+	// excluding bounds or surfaces belonging to the other frame. Keep initial overlaps.
 	template <typename QueryType>
-	bool QueryPastPCGBounds(const FCollisionQueryParams& Params, FHitResult& OutHit, QueryType Query)
+	bool QueryFirstSurface(const FCollisionQueryParams& Params, FHitResult& OutHit, QueryType Query)
 	{
 		FCollisionQueryParams FilteredParams = Params;
+		// Profile sweeps can still return static components for Dynamic queries.
+		// Classify the actual component rather than its physics scene representation.
+		FilteredParams.MobilityType = EQueryMobilityType::Any;
 		while (Query(FilteredParams, OutHit))
 		{
-			if (!ArrowCollisionQuery::IsPCGVolumeBounds(OutHit.GetComponent())) return true;
-			FilteredParams.AddIgnoredComponent(OutHit.GetComponent());
+			const UPrimitiveComponent* Component = OutHit.GetComponent();
+			if (!Component) return true;
+			const bool bStatic = Component->Mobility == EComponentMobility::Static;
+			const bool bMatches = Params.MobilityType == EQueryMobilityType::Any
+				|| bStatic == (Params.MobilityType == EQueryMobilityType::Static);
+			if (bMatches && !ArrowCollisionQuery::IsPCGVolumeBounds(Component)) return true;
+			FilteredParams.AddIgnoredComponent(Component);
 			OutHit = FHitResult(1.0f);
 		}
 		return false;
@@ -40,7 +48,7 @@ bool ArrowCollisionQuery::TraceObstacles(const UWorld* World, const FVector& Sta
 	const FCollisionQueryParams& Params, FHitResult& OutHit)
 {
 	OutHit = FHitResult(1.0f);
-	return World && QueryPastPCGBounds(Params, OutHit, [&](const FCollisionQueryParams& FilteredParams, FHitResult& Hit)
+	return World && QueryFirstSurface(Params, OutHit, [&](const FCollisionQueryParams& FilteredParams, FHitResult& Hit)
 	{
 		return World->LineTraceSingleByProfile(Hit, Start, End, TEXT("ArrowObstacle"), FilteredParams);
 	});
@@ -50,7 +58,7 @@ bool ArrowCollisionQuery::TraceAimTarget(const UWorld* World, const FVector& Sta
 	const FCollisionQueryParams& Params, FHitResult& OutHit)
 {
 	OutHit = FHitResult(1.0f);
-	return World && QueryPastPCGBounds(Params, OutHit, [&](const FCollisionQueryParams& FilteredParams, FHitResult& Hit)
+	return World && QueryFirstSurface(Params, OutHit, [&](const FCollisionQueryParams& FilteredParams, FHitResult& Hit)
 	{
 		return World->LineTraceSingleByChannel(Hit, Start, End, ECC_WeaponAim, FilteredParams);
 	});
@@ -66,7 +74,7 @@ bool ArrowCollisionQuery::SweepObstacles(const UWorld* World, const FVector& Sta
 		OutHit.Time = 0.0f;
 		return true;
 	}
-	return QueryPastPCGBounds(Params, OutHit, [&](const FCollisionQueryParams& FilteredParams, FHitResult& Hit)
+	return QueryFirstSurface(Params, OutHit, [&](const FCollisionQueryParams& FilteredParams, FHitResult& Hit)
 	{
 		return World->SweepSingleByProfile(Hit, Start, End, Rotation, TEXT("ArrowObstacle"),
 			FCollisionShape::MakeBox(HalfExtent.ComponentMax(FVector(0.1))), FilteredParams);
@@ -85,9 +93,10 @@ bool ArrowCollisionQuery::IsAimObstructed(const UWorld* World, const FProjectile
 }
 
 bool ArrowCollisionQuery::SweepFlight(const AArrowProjectile& Arrow, const FVector& Start, const FVector& End,
-	const FQuat& Rotation, FHitResult& OutHit)
+	const FQuat& Rotation, FHitResult& OutHit, EQueryMobilityType Mobility)
 {
 	FCollisionQueryParams Params = Arrow.MakeFlightQueryParams();
+	Params.MobilityType = Mobility;
 	const FVector ObstacleExtent = Arrow.GetObstacleCollisionHalfExtent();
 	const bool bObstacle = SweepObstacles(Arrow.GetWorld(), Start, End, Rotation, ObstacleExtent, Params, OutHit);
 	const float ObstacleTime = bObstacle ? OutHit.Time : 1.0f;
@@ -113,6 +122,8 @@ bool ArrowCollisionQuery::SweepFlight(const AArrowProjectile& Arrow, const FVect
 		// An enlarged hit volume may reach through cover before the arrow center reaches
 		// the wall. Validate that contact once with the same narrow obstacle policy.
 		FCollisionQueryParams ContactParams = Params;
+		// Cover between the arrow and the contact must include static and moving surfaces.
+		ContactParams.MobilityType = EQueryMobilityType::Any;
 		ContactParams.AddIgnoredActor(Target);
 		FHitResult Cover;
 		const FVector ContactCenter = FMath::Lerp(Start, End, Hit.Time);

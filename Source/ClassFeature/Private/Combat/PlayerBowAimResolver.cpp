@@ -1,4 +1,4 @@
-#include "Combat/PlayerBowAimResolver.h"
+﻿#include "Combat/PlayerBowAimResolver.h"
 
 #include "CollisionChannels.h"
 #include "Components/PrimitiveComponent.h"
@@ -28,8 +28,9 @@ namespace
 
 bool PlayerBowAimResolver::Resolve(const UWorld* World, const AActor* Shooter, const AActor* Weapon,
 	const FVector& Muzzle, const FVector& ViewOrigin, const FVector& ViewDirection,
-	double TraceDistance, const FGuid& ShotId, FVector& OutAimPoint, FVector& OutViewDirection)
+	double TraceDistance, const FGuid& ShotId, FVector& OutAimPoint, FVector& OutViewDirection, FHitResult* OutSurface)
 {
+	if (OutSurface) *OutSurface = FHitResult();
 	OutAimPoint = FVector::ZeroVector;
 	OutViewDirection = ViewDirection.GetSafeNormal();
 	if (!World || Muzzle.ContainsNaN() || ViewOrigin.ContainsNaN() || ViewDirection.ContainsNaN()
@@ -51,10 +52,16 @@ bool PlayerBowAimResolver::Resolve(const UWorld* World, const AActor* Shooter, c
 	const bool bAimUsable = IsUsableAimHit(AimHit, Muzzle, OutViewDirection);
 	const bool bObstacleUsable = IsUsableAimHit(ObstacleHit, Muzzle, OutViewDirection);
 	const TCHAR* Selection = TEXT("FarPoint");
-	if (bAimUsable) { OutAimPoint = AimHit.ImpactPoint; Selection = TEXT("WeaponAim"); }
+	if (bAimUsable)
+	{
+		OutAimPoint = AimHit.ImpactPoint;
+		Selection = TEXT("WeaponAim");
+		if (OutSurface) *OutSurface = AimHit;
+	}
 	if (bObstacleUsable && (!bAimUsable || ObstacleHit.Time < AimHit.Time))
 	{
 		OutAimPoint = ObstacleHit.ImpactPoint;
+		if (OutSurface) *OutSurface = ObstacleHit;
 		Selection = TEXT("ArrowObstacle");
 	}
 
