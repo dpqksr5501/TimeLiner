@@ -1,8 +1,12 @@
 # `wonkii` 작업 현황 및 문서 목차
 
-작성자 `wonkii` · 최초 작성 2026-12-11 · 최종 갱신 2026-12-20
+작성자 `wonkii` · 최초 작성 2026-12-11 · 최종 갱신 2026-12-22
 
 [공용 문서 안내](../../README.md) · [저장소 작업 규칙](../../../AGENTS.md)
+
+## 전시용 LAN 멀티플레이
+
+[로비 연결과 Windows 패키징 계획 및 결과](plans/ExhibitionLAN_2026-12-22.md) · 완료 · 동일 PC 두 프로세스 검증, 실제 부스 검증 별도
 
 ## 플레이어와 적 AI의 충돌 및 이동
 
@@ -44,6 +48,7 @@
 
 | 문서 | 상태 | 최종 갱신 |
 | --- | --- | --- |
+| [포트포워딩 호스팅 및 접속 체크리스트](impl/PortForwarding_HostJoin_Guide_2026-12-22.md) | 완료 | 2026-12-22 |
 | [플레이어 화살의 갑판 직선 비행과 검증](impl/PlayerArrowDeckFlight_2026-12-20.md) | 완료 | 2026-12-20 |
 | [Unreal MCP와 Codex 로컬 연동](impl/Unreal_MCP_Codex_Setup_2026-12-13.md) | 완료 | 2026-12-14 |
 | [Dedicated Server 조타 Network Physics 수정](impl/DedicatedServer_Helm_NetworkPhysics_Fix_2026-12-12.md) | 완료 | 2026-12-12 |

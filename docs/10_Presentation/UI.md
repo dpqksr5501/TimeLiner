@@ -6,6 +6,18 @@
 
 Room 메뉴는 저장·저장 후 종료·방 코드 복사 입력을 처리한다. 제작과 강화 화면은 각 기능의 컴포넌트에서 받은 상태를 표시한다.
 
+## 전시 LAN 메뉴와 목표 HUD
+
+[2인 LAN 전시](../09_Network/SessionAndLobby.md#2인-lan-전시)에서 `Lv_SampleBuild`는 아래의 메뉴 세 개와 `WBP_PlayerHUD`를 함께 사용한다. 전시용 문구와 버튼은 [공통 부모](../../Source/ClassFeature/Private/UI/SWSinglePlayerMenu.cpp)에서 실행 중 설정한다.
+
+[인터넷 전시](../09_Network/SessionAndLobby.md#인터넷-전시용-전용-서버와-클라이언트-2개)도 같은 위젯을 사용한다. 전용 서버는 화면을 띄우지 않는다. 첫 클라이언트가 호스트용 버튼을 사용하며 서버가 재시작 요청자의 슬롯을 확인한다. 첫 클라이언트만 종료해도 서버 프로세스는 유지된다.
+
+- ESC는 열려 있는 인벤토리 등의 창을 먼저 닫는다. 게임 메뉴는 누른 사람에게만 열리고 전투와 시간은 계속 진행된다. ESC 또는 **재개하기**로 닫으면 조작과 목표 표시가 돌아온다. 목표 진행은 플레이어별로 관리한다.
+- [호스트](../../Source/ArtisticSWCore/Private/MultiGameMode.cpp)가 함선 침몰 후 제거 또는 [적 소탕](../../Source/Enemy/Private/SinglePlayer/SWSinglePlayerObjectiveSubsystem.cpp)을 판정하면 양쪽에 게임 오버 또는 클리어 화면을 표시한다. 이미 열린 ESC 메뉴도 결과 화면으로 전환한다.
+- ESC와 게임 오버 화면에서 호스트만 **처음부터 하기**로 두 플레이어를 함께 재시작할 수 있다. 클리어 화면은 기존 종료 버튼을 사용한다. LAN 리슨 서버에서는 호스트가 종료하면 연결도 끊긴다.
+
+[두 프로세스 검사](../../Source/ClassFeature/Private/Tests/ExhibitionMenuTests.cpp)는 동일 PC에서 에디터 게임의 호스트와 게스트 양쪽에 `-SWMenuRun=<이번 실행의 양의 정수> -ExecCmds="Automation RunTests ArtisticSW.Exhibition.Menus"`를 추가해 실행한다. 두 프로세스는 같은 번호로 `Saved/LANUITests/<번호>/`에서 진행 단계를 맞추므로 매 실행마다 새 번호를 사용한다. 테스트 전용 세션에서 승패 통지를 직접 발생시키고 재시작한다.
+
 ## 싱글 플레이 메뉴 편집
 
 [싱글 플레이](../09_Network/SessionAndLobby.md#싱글-플레이)에서는 [플레이어 컨트롤러](../../Source/ClassFeature/Private/BasePlayerController.cpp)가 상태에 따라 다음 위젯 중 하나를 연다. **Content → Blueprints → 02_UI → UI_HUD → UI_SinglePlayer**에서 원하는 위젯을 더블클릭하고 **Designer**를 선택한다.
