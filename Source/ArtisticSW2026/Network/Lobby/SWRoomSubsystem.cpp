@@ -1,6 +1,10 @@
-#include "Network/Lobby/SWRoomSubsystem.h"
+﻿#include "Network/Lobby/SWRoomSubsystem.h"
 
 #include "Network/Lobby/SWRoomCode.h"
+#include "Network/Lobby/SWExhibitionOptions.h"
+#include "Engine/NetDriver.h"
+#include "IPAddress.h"
+#include "GameFramework/PlayerController.h"
 #include "Network/SWConnectionSubsystem.h"
 #include "Network/SWNetworkLog.h"
 #include "Network/SWRoomLoadDiagnostics.h"
@@ -200,6 +204,7 @@ bool USWRoomSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 void USWRoomSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+	bExhibition = FSWExhibitionOptions::Parse(FCommandLine::Get()).bEnabled;
 	Collection.InitializeDependency<USWConnectionSubsystem>();
 	if (USWConnectionSubsystem* Connection = GetGameInstance()->GetSubsystem<USWConnectionSubsystem>())
 	{
@@ -268,7 +273,7 @@ void USWRoomSubsystem::Fail(const FText& FailureMessage)
 	++OperationId;
 	CancelPublicAddressLookup();
 	StopServer();
-	if (!bContinuingRoom) FSWRoomSaveStore::DiscardStagedNewRoom();
+	if (!bExhibition && !bContinuingRoom) FSWRoomSaveStore::DiscardStagedNewRoom();
 	SetState(ESWRoomState::Failed, FailureMessage);
 	ReturnToLobby();
 }
@@ -501,8 +506,79 @@ void USWRoomSubsystem::StartServer(const FString& Address)
 #endif
 }
 
+bool USWRoomSubsystem::StartExhibition()
+{
+	if (State != ESWRoomState::Idle && State != ESWRoomState::Failed) return false;
+	const FSWExhibitionOptions Options = FSWExhibitionOptions::Parse(FCommandLine::Get());
+	if (!bExhibition || !Options.bEnabled) return false;
+	bReturningToLobby = false;
+	++OperationId;
+	if (!Options.Error.IsEmpty())
+	{
+		Fail(FText::FromString(Options.Error));
+		return false;
+	}
+
+	DisplayName = (Options.bHost || Options.bLocalClient) ? TEXT("Host") : TEXT("Guest");
+	if (Options.bHost)
+	{
+		const FString Map = FSoftObjectPath(UGameMapsSettings::GetGameDefaultMap(EDefaultMapRequestType::Server)).GetLongPackageName();
+		if (!FPackageName::IsValidLongPackageName(Map) || Map == LobbyMap || !FPackageName::DoesPackageExist(Map))
+		{
+			Fail(FText::FromString(TEXT("전시 맵을 찾을 수 없습니다. 서버 기본 맵과 패키지를 확인하세요.")));
+			return false;
+		}
+		bStartingListenServer = true;
+		ServerStartElapsed = 0;
+		SetState(ESWRoomState::StartingServer, FText::FromString(TEXT("LAN 호스트 시작 중...")));
+		UE_LOG(LogSWConnection, Display, TEXT("Exhibition Role=Host Map=%s Port=%d"), *Map, RoomPort);
+		UGameplayStatics::OpenLevel(GetGameInstance(), FName(*Map), true, TEXT("listen?SWExhibition?Name=Host"));
+		return true;
+	}
+
+	++ExhibitionGuestAttempts;
+	const bool bSeparate = Options.bLocalClient || Options.bRemoteClient;
+	const TCHAR* Seat = Options.bLocalClient ? TEXT("?SWLocalSeat") : Options.bRemoteClient ? TEXT("?SWRemoteSeat") : TEXT("");
+	const FString URL = FString::Printf(TEXT("%s:%d?Name=%s%s"), *Options.JoinAddress, RoomPort, *DisplayName, Seat);
+	USWConnectionSubsystem* Connection = GetGameInstance()->GetSubsystem<USWConnectionSubsystem>();
+	SetState(ESWRoomState::Connecting, FText::FromString(bSeparate ? TEXT("전시 서버에 연결 중...") : TEXT("LAN 호스트에 연결 중...")));
+	UE_LOG(LogSWConnection, Display, TEXT("Exhibition Role=%s Address=%s"), Options.bLocalClient ? TEXT("LocalClient") : Options.bRemoteClient ? TEXT("RemoteClient") : TEXT("Guest"), *URL);
+	if (Connection && Connection->ConnectDirect(URL)) return true;
+	if (State == ESWRoomState::Connecting) Fail(FText::FromString(TEXT("전시 서버 연결을 시작할 수 없습니다.")));
+	return false;
+}
+
 void USWRoomSubsystem::Tick(float DeltaTime)
 {
+	if (bStartingListenServer && State == ESWRoomState::StartingServer)
+	{
+		ServerStartElapsed += DeltaTime;
+		UWorld* World = GetTickableGameObjectWorld();
+		if (World && World->HasBegunPlay() && !World->GetMapName().Contains(TEXT("ConnectionLobby")))
+		{
+			bStartingListenServer = false;
+			UNetDriver* Driver = World->GetNetDriver();
+			const TSharedPtr<const FInternetAddr> Address = Driver ? Driver->GetLocalAddr() : nullptr;
+			if (World->GetNetMode() != NM_ListenServer || !Address || Address->GetPort() != RoomPort)
+			{
+				Fail(FText::FromString(TEXT("LAN 호스트 시작 실패. UDP 7777 사용 여부를 확인하세요.")));
+				return;
+			}
+			if (APlayerController* PC = World->GetFirstPlayerController())
+			{
+				PC->SetInputMode(FInputModeGameOnly());
+				PC->bShowMouseCursor = false;
+			}
+			SetState(ESWRoomState::Playing, FText::FromString(TEXT("LAN 호스트 준비 완료")));
+			UE_LOG(LogSWConnection, Display, TEXT("Exhibition ListenReady Map=%s Port=%d"), *World->GetMapName(), RoomPort);
+		}
+		else if (ServerStartElapsed >= ServerStartTimeoutSeconds)
+		{
+			bStartingListenServer = false;
+			Fail(FText::FromString(TEXT("LAN 호스트 준비 시간이 초과되었습니다.")));
+		}
+		return;
+	}
 	if (State != ESWRoomState::StartingServer) return;
 	if (bAwaitingHostJoin)
 	{
@@ -666,10 +742,11 @@ void USWRoomSubsystem::StopServer()
 void USWRoomSubsystem::CancelPendingOperation()
 {
 	if (State == ESWRoomState::Playing) return;
+	bStartingListenServer = false;
 	++OperationId;
 	CancelPublicAddressLookup();
 	StopServer();
-	if (!bContinuingRoom) FSWRoomSaveStore::DiscardStagedNewRoom();
+	if (!bExhibition && !bContinuingRoom) FSWRoomSaveStore::DiscardStagedNewRoom();
 	SetState(ESWRoomState::Idle, FText::GetEmpty());
 	ReturnToLobby();
 }
@@ -681,6 +758,7 @@ void USWRoomSubsystem::LeaveRoom()
 	CancelPublicAddressLookup();
 	StopServer();
 	SetState(ESWRoomState::Idle, FText::GetEmpty());
+	if (bExhibition) { ReturnToLobby(); return; }
 	if (USWConnectionSubsystem* Connection = GetGameInstance()->GetSubsystem<USWConnectionSubsystem>()) Connection->DisconnectToDefaultMap();
 }
 
@@ -706,6 +784,7 @@ void USWRoomSubsystem::HandleConnectionChanged(ESWConnectionState Previous, ESWC
 		UE_LOG(LogSWConnection, Display, TEXT("Side=%s OperationId=%llu AttemptId=%d Phase=Connection State=%s"), bOwnsServer ? TEXT("HostClient") : TEXT("JoinClient"), OperationId, AttemptId, *UEnum::GetValueAsString(Current));
 	if (Current == ESWConnectionState::Playing && State == ESWRoomState::Connecting)
 	{
+		if (bExhibition) ExhibitionGuestAttempts = 0;
 		if (bOwnsServer && !bContinuingRoom)
 		{
 			const USWRoomSaveGame* Saved = FSWRoomSaveStore::LoadCurrentRoom(this);
@@ -725,6 +804,8 @@ void USWRoomSubsystem::HandleConnectionChanged(ESWConnectionState Previous, ESWC
 void USWRoomSubsystem::HandleConnectionFailed(FSWConnectionFailure Failure)
 {
 	if (State != ESWRoomState::Connecting && State != ESWRoomState::Playing) return;
+	if (bExhibition && State == ESWRoomState::Playing && !bOwnsServer)
+		ExhibitionGuestAttempts = 1;
 	FText Text = FText::FromString(TEXT("기타 오류"));
 	if (Failure.Reason == ESWConnectionFailureReason::ConnectionTimeout || Failure.Reason == ESWConnectionFailureReason::ConnectionLost)
 		Text = FText::FromString(TEXT("서버에 연결할 수 없음"));

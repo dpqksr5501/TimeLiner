@@ -760,7 +760,7 @@ void AShipBossEnemy::ReleaseSummonedDeckEnemies()
 			if (ADeckEnemy* Enemy = EnemyPtr.Get(); Enemy && Enemy->IsPoolActive())
 			{
 				// Only a defeated boss retires its summons. Encounter teardown is not victory.
-				if (GetNetMode() == NM_Standalone && GetHealthComponent()->IsDead())
+				if ((GetNetMode() == NM_Standalone || GetNetMode() == NM_ListenServer) && GetHealthComponent()->IsDead())
 				{
 					if (auto* Objective = GetWorld()->GetSubsystem<USWSinglePlayerObjectiveSubsystem>())
 						Objective->RetireBossSummon(Enemy);

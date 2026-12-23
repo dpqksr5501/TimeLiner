@@ -17,6 +17,9 @@ class CLASSFEATURE_API USWSinglePlayerMenu : public UUserWidget
 public:
 	bool BindMenuActions(ESWSinglePlayerState Menu);
 	void FocusFirstButton();
+	bool IsPauseMenu() const { return ResumeButton != nullptr; }
+	void ConfigureExhibition(bool bHost);
+	void ShowRestartFailure();
 
 protected:
 	virtual FReply NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;

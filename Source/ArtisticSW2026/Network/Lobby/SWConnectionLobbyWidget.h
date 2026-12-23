@@ -66,6 +66,9 @@ private:
 	FString PendingCreateIP;
 	USWRoomSubsystem* GetRoom() const;
 	void Refresh();
+	void StartExhibition();
+	bool bExhibition = false;
+	FTimerHandle ExhibitionTimer;
 	void SubmitHosting(const FString& PublicIP);
 	UFUNCTION() void HandleRoomChanged(ESWRoomState State, FText Message);
 };

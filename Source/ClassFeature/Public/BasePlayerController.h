@@ -86,6 +86,7 @@ public:
 	virtual bool IsSkillCursorInputBlocked() const override;
 	virtual void RestoreInputAfterSkillCursor() override;
 	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
+	virtual void PreClientTravel(const FString& PendingURL, ETravelType TravelType, bool bIsSeamlessTravel) override;
 	/** Development console request; the server always uses this controller's pawn. */
 	void RequestEnemyShipDebugTeleport(const FString& ShipTag, const FString& ArrivalTag);
 	virtual void UpdateCameraManager(float DeltaSeconds) override;
@@ -218,6 +219,10 @@ public:
 	void RequestRoomSaveAndExit();
 	void CloseRoomMenu();
 	void ResumeSinglePlayer();
+	bool IsExhibitionPlayer() const;
+	UFUNCTION(Server, Reliable) void ServerRestartExhibition();
+	UFUNCTION(Client, Reliable) void ClientExhibitionRestartFailed();
+	bool HasPlayMenu() const { return SinglePlayerMenu != nullptr; }
 	TSubclassOf<USWSinglePlayerMenu> GetSinglePlayerMenuClass(ESWSinglePlayerState Menu) const;
 	UFUNCTION(Server, Reliable) void ServerRequestRoomSave(uint64 RequestId);
 	UFUNCTION(Client, Reliable) void ClientRoomSaveResult(uint64 RequestId, bool bSuccess, const FString& Message);

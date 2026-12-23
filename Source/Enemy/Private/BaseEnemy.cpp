@@ -324,7 +324,7 @@ void ABaseEnemy::BeginPlay()
 	}
 
 	InitializeEnemyDropData();
-	if (GetNetMode() == NM_Standalone)
+	if (GetNetMode() == NM_Standalone || GetNetMode() == NM_ListenServer)
 	{
 		GetWorld()->GetSubsystem<USWSinglePlayerObjectiveSubsystem>()->RegisterEnemy(this);
 	}

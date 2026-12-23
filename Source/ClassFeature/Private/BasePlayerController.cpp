@@ -78,6 +78,13 @@ ABasePlayerController::ABasePlayerController()
 
 bool ABasePlayerController::InputKey(const FInputKeyEventArgs& Params)
 {
+	// Ship and cannon possession can replace the character's enhanced input mapping.
+	if (Params.Key == EKeys::Escape && Params.Event == IE_Pressed && IsLocalController() && IsExhibitionPlayer())
+	{
+		if (SinglePlayerMenu) ResumeSinglePlayer();
+		else HandleMenuEscape();
+		return true;
+	}
 	if (UWeaponInputAbilitySystemComponent::IsInputDiagnosticsEnabled()
 		&& (Params.Key == EKeys::E || Params.Key == EKeys::C)
 		&& (Params.Event == IE_Pressed || Params.Event == IE_Released))
@@ -457,6 +464,17 @@ void ABasePlayerController::ClientReceiveSharedShipUpgradeResult_Implementation(
 }
 
 
+void ABasePlayerController::PreClientTravel(const FString& PendingURL, ETravelType TravelType, bool bIsSeamlessTravel)
+{
+	Super::PreClientTravel(PendingURL, TravelType, bIsSeamlessTravel);
+	// A listen restart reloads the host map before the guest can reconnect.
+	if (GetNetMode() == NM_Client && IsExhibitionPlayer() && PendingURL.Contains(TEXT("?Restart")))
+	{
+		if (auto* Connection = GetGameInstance()->GetSubsystem<USWConnectionSubsystem>())
+			Connection->BeginRoomReturnPresentation();
+	}
+}
+
 void ABasePlayerController::BeginPlay()
 {
 	PrimaryActorTick.TickGroup = TG_PrePhysics;
@@ -512,6 +530,11 @@ void ABasePlayerController::BeginPlay()
 		if (auto* Run = USWSinglePlayerSubsystem::GetActive(GetWorld()))
 		{
 			Run->OnClearRequested.AddUObject(this, &ThisClass::HandleSinglePlayerClear);
+			ApplyInventoryInputMode(false);
+		}
+		else if (HasAuthority() && IsExhibitionPlayer())
+		{
+			// The viewport survives server travel with the previous menu's UI-only mode.
 			ApplyInventoryInputMode(false);
 		}
 	}
@@ -608,7 +631,7 @@ void ABasePlayerController::OnPossess(APawn* InPawn)
 	Super::OnPossess(InPawn);
 	if (ACannon* Cannon = Cast<ACannon>(GetPawn()))
 	{
-		if (CannonNotifiedWorld != GetWorld() && (GetWorld()->WorldType == EWorldType::PIE || USWSinglePlayerSubsystem::GetActive(GetWorld())))
+		if (CannonNotifiedWorld != GetWorld() && (GetWorld()->WorldType == EWorldType::PIE || IsExhibitionPlayer() || USWSinglePlayerSubsystem::GetActive(GetWorld())))
 		{
 			Cannon->OnPrimaryActionSucceeded.BindUObject(this, &ThisClass::HandleCannonSuccess);
 		}
@@ -820,6 +843,23 @@ void ABasePlayerController::ToggleStatus()
 	SetStatusCharacterInputLocked(true);
 }
 
+bool ABasePlayerController::IsExhibitionPlayer() const
+{
+	const auto* Room = GetGameInstance() ? GetGameInstance()->GetSubsystem<USWRoomSubsystem>() : nullptr;
+	return Room && Room->IsExhibition() && (GetNetMode() == NM_ListenServer || GetNetMode() == NM_Client);
+}
+
+void ABasePlayerController::ServerRestartExhibition_Implementation()
+{
+	auto* Mode = GetWorld()->GetAuthGameMode<AMultiGameMode>();
+	if (!Mode || !Mode->RestartExhibition(this)) ClientExhibitionRestartFailed();
+}
+
+void ABasePlayerController::ClientExhibitionRestartFailed_Implementation()
+{
+	if (SinglePlayerMenu && IsExhibitionPlayer()) SinglePlayerMenu->ShowRestartFailure();
+}
+
 void ABasePlayerController::HandleMenuEscape()
 {
 	auto* Run = USWSinglePlayerSubsystem::GetActive(GetWorld());
@@ -838,7 +878,7 @@ void ABasePlayerController::HandleMenuEscape()
 	if (IsStorageOpen()) { CloseStorage(); return; }
 	if (StatusWindowWidget && StatusWindowWidget->IsStatusVisible()) { ToggleStatus(); return; }
 	if (PlayerHUDWidget && PlayerHUDWidget->IsInventoryVisible()) { ToggleInventory(); return; }
-	if (Run)
+	if (Run || IsExhibitionPlayer())
 	{
 		if (!IsDevelopmentTestInputBlockedByServerUI()) ShowSinglePlayerMenu(ESWSinglePlayerState::Paused);
 		return;
@@ -871,7 +911,9 @@ TSubclassOf<USWSinglePlayerMenu> ABasePlayerController::GetSinglePlayerMenuClass
 void ABasePlayerController::ShowSinglePlayerMenu(ESWSinglePlayerState Menu)
 {
 	auto* Run = USWSinglePlayerSubsystem::GetActive(GetWorld());
-	if (!Run || SinglePlayerMenu || !IsLocalController()) return;
+	const bool bLAN = IsExhibitionPlayer();
+	if ((!Run && !bLAN) || !IsLocalController()) return;
+	if (SinglePlayerMenu && (!bLAN || Menu == ESWSinglePlayerState::Paused || !SinglePlayerMenu->IsPauseMenu())) return;
 	const auto MenuClass = GetSinglePlayerMenuClass(Menu);
 	auto* Widget = MenuClass ? CreateWidget<USWSinglePlayerMenu>(this, MenuClass) : nullptr;
 	// Validate the Designer bindings before pausing the world or switching input mode.
@@ -880,7 +922,14 @@ void ABasePlayerController::ShowSinglePlayerMenu(ESWSinglePlayerState Menu)
 		UE_LOG(LogTemp, Error, TEXT("Invalid single-player menu %s for state %d"), *GetNameSafe(MenuClass.Get()), int32(Menu));
 		return;
 	}
-	if (!Run->ShowMenu(Menu)) return;
+	if (bLAN)
+	{
+		Widget->ConfigureExhibition(HasAuthority() || DeathFlowState.bExhibitionOperator);
+		// A server result may replace a local ESC menu while the match keeps running.
+		if (SinglePlayerMenu) SinglePlayerMenu->RemoveFromParent();
+		FlushPressedKeys();
+	}
+	else if (!Run->ShowMenu(Menu)) return;
 	SinglePlayerMenu = Widget;
 	if (PlayerHUDWidget) PlayerHUDWidget->RefreshLevelObjective();
 	if (Menu != ESWSinglePlayerState::Paused)
@@ -902,7 +951,8 @@ void ABasePlayerController::ShowSinglePlayerMenu(ESWSinglePlayerState Menu)
 void ABasePlayerController::ResumeSinglePlayer()
 {
 	auto* Run = USWSinglePlayerSubsystem::GetActive(GetWorld());
-	if (!Run || !SinglePlayerMenu || !Run->Resume()) return;
+	if (!SinglePlayerMenu || !SinglePlayerMenu->IsPauseMenu()) return;
+	if (!IsExhibitionPlayer() && (!Run || !Run->Resume())) return;
 	SinglePlayerMenu->RemoveFromParent();
 	SinglePlayerMenu = nullptr;
 	if (PlayerHUDWidget) PlayerHUDWidget->RefreshLevelObjective();
@@ -940,7 +990,7 @@ void ABasePlayerController::RequestRoomSaveAndExit()
 bool ABasePlayerController::HandleRoomWindowCloseRequested()
 {
 	const USWRoomSubsystem* Room = GetGameInstance() ? GetGameInstance()->GetSubsystem<USWRoomSubsystem>() : nullptr;
-	if (Room && Room->GetRoomState() == ESWRoomState::Playing)
+	if (Room && !Room->IsExhibition() && Room->GetRoomState() == ESWRoomState::Playing)
 	{
 		RequestRoomSaveAndExit();
 		return false;
@@ -1832,7 +1882,7 @@ bool ABasePlayerController::CanMutateGameplay() const
 {
  const AMultiGameMode* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<AMultiGameMode>() : nullptr;
  if (Mode) return Mode->CanMutateGameplay(const_cast<ABasePlayerController*>(this));
- return DeathFlowState.Phase == ESWPersonalLifePhase::Alive && LocalSessionPhase != ESWSessionLifePhase::GameOver
+ return DeathFlowState.ExhibitionResult == ESWExhibitionResult::None && DeathFlowState.Phase == ESWPersonalLifePhase::Alive && LocalSessionPhase != ESWSessionLifePhase::GameOver
   && LocalSessionPhase != ESWSessionLifePhase::ReturningAfterGameOver;
 }
 bool ABasePlayerController::CleanupLifeInteraction()
@@ -1989,6 +2039,15 @@ void ABasePlayerController::OnRep_DeathFlowState()
 void ABasePlayerController::ApplyLocalDeathFlow()
 {
  if (!IsLocalController() || GetNetMode() == NM_DedicatedServer) return;
+ if (DeathFlowState.ExhibitionResult != ESWExhibitionResult::None && IsExhibitionPlayer())
+ {
+  if (!HasActorBegunPlay()) return;
+  const auto* Connection = GetGameInstance()->GetSubsystem<USWConnectionSubsystem>();
+  if (Connection && Connection->IsLoadingPresentationVisible()) return;
+  ShowSinglePlayerMenu(DeathFlowState.ExhibitionResult == ESWExhibitionResult::Cleared
+   ? ESWSinglePlayerState::Cleared : ESWSinglePlayerState::Defeated);
+  return;
+ }
  const bool bGameOver = LocalSessionPhase == ESWSessionLifePhase::GameOver || LocalSessionPhase == ESWSessionLifePhase::ReturningAfterGameOver;
  if (bGameOver && USWSinglePlayerSubsystem::GetActive(GetWorld()))
  {
@@ -1999,6 +2058,7 @@ void ABasePlayerController::ApplyLocalDeathFlow()
  const bool bBlocked = bGameOver || bWaiting;
  if (bBlocked && !bDeathInputLocked)
  {
+  if (SinglePlayerMenu && IsExhibitionPlayer()) ResumeSinglePlayer();
   UE_LOG(LogSWRoom, Display, TEXT("[SWLifeDiag] Event=LocalDeathLock Controller=%s Waiting=%d GameOver=%d HasOwnPOV=%d OwnLocation=%s Pawn=%s"), *GetName(), bWaiting, bGameOver, bHasOwnPOV, *LastOwnAlivePOV.Location.ToString(), *GetNameSafe(GetPawn()));
   FrozenOwnDeathPOV = bHasOwnPOV ? LastOwnAlivePOV : FMinimalViewInfo();
   DeathCameraCorpse.Reset(); bHasCorpseCameraOffset = false;
@@ -2123,6 +2183,11 @@ void ABasePlayerController::TickDeathFlow(float DeltaTime)
  }
  if (!IsLocalController()) return;
 
+ if (DeathFlowState.ExhibitionResult != ESWExhibitionResult::None)
+ {
+  if (!SinglePlayerMenu || SinglePlayerMenu->IsPauseMenu()) ApplyLocalDeathFlow();
+  return;
+ }
  if (bDeathInputLocked || DeathFlowState.Phase == ESWPersonalLifePhase::WaitingForRespawn) ApplyLocalDeathFlow();
  if (DeathFlowWidget)
  {

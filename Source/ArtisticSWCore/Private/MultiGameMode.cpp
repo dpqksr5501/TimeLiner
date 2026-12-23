@@ -32,6 +32,9 @@
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
 #include "Engine/NetDriver.h"
+#include "Engine/Level.h"
+#include "Components/ChildActorComponent.h"
+#include "Engine/NetConnection.h"
 #include "IPAddress.h"
 #include "Room/SWRoomProgressSubsystem.h"
 #include "Room/SWRoomSaveGame.h"
@@ -72,7 +75,35 @@ void AMultiGameMode::InitGame(const FString& MapName, const FString& Options, FS
 {
     Super::InitGame(MapName, Options, ErrorMessage);
 
-	if (USWSinglePlayerSubsystem::IsSinglePlayerRequest(GetNetMode(), Options))
+	bSeparateExhibitionServer = GetNetMode() == NM_DedicatedServer
+		&& FParse::Param(FCommandLine::Get(), TEXT("SWExhibitionServer")) && !IsHostedRoom();
+#if WITH_EDITOR
+	if (bSeparateExhibitionServer)
+	{
+		// Uncooked construction runs before InitializeNetworkActors. Cooked clients
+		// instead wait for the server to spawn replicated child actors by template.
+		int32 DynamicChildren = 0;
+		for (AActor* Child : GetWorld()->PersistentLevel->Actors)
+		{
+			if (IsValid(Child) && Child->GetIsReplicated() && Child->bNetStartup && Child->GetParentComponent())
+			{
+				Child->bNetStartup = false;
+				++DynamicChildren;
+			}
+		}
+		UE_LOG(LogSWConnection, Display, TEXT("ExhibitionServer dynamic replicated children=%d"), DynamicChildren);
+	}
+#endif
+	const bool bListenExhibition = FParse::Param(FCommandLine::Get(), TEXT("Exhibition"))
+		&& UGameplayStatics::HasOption(Options, TEXT("SWExhibition")) && UGameplayStatics::HasOption(Options, TEXT("listen"));
+	if (bSeparateExhibitionServer || bListenExhibition)
+	{
+		bExhibitionSession = true;
+		GetGameInstance()->GetSubsystem<UPlayerProgressSubsystem>()->ClearSnapshotsForHostedReturn();
+		RequiredPlayerCount = MaxPlayerCount = 2;
+		bAutoReadyOnPostLogin = true;
+	}
+	else if (USWSinglePlayerSubsystem::IsSinglePlayerRequest(GetNetMode(), Options))
 	{
 		RequiredPlayerCount = MaxPlayerCount = 1;
 		bRequireAllPlayersReady = false;
@@ -97,6 +128,18 @@ void AMultiGameMode::StartPlay()
 {
 	SWRoomLoadDiagnostics::FScopedPhase DiagnosticScope(TEXT("GameMode.StartPlay"));
     Super::StartPlay();
+	if (bSeparateExhibitionServer)
+	{
+		UpdateHostedRoomPause();
+		// Signal only after the initial map load and the first ticks of the net driver.
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float)
+		{
+			UNetDriver* Driver = GetWorld() ? GetWorld()->GetNetDriver() : nullptr;
+			const TSharedPtr<const FInternetAddr> Address = Driver ? Driver->GetLocalAddr() : nullptr;
+			if (Address.IsValid()) UE_LOG(LogSWConnection, Display, TEXT("ExhibitionServer Ready Map=%s Port=%d"), *GetWorld()->GetMapName(), Address->GetPort());
+			return false;
+		}), 1.0f);
+	}
 	if (IsHostedRoom())
 	{
 		RoomReadyState = GetWorld()->SpawnActor<ASWRoomReadyState>();
@@ -173,7 +216,7 @@ bool AMultiGameMode::IsHostedRoom() const
 
 void AMultiGameMode::UpdateHostedRoomPause()
 {
-	if (!IsHostedRoom() || !GetWorld()) return;
+	if ((!IsHostedRoom() && !bSeparateExhibitionServer) || !GetWorld()) return;
 	AWorldSettings* Settings = GetWorld()->GetWorldSettings();
 	if (!Settings) return;
 	if (GetConnectedPlayerCount() == 0)
@@ -271,6 +314,32 @@ void AMultiGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
+APlayerController* AMultiGameMode::Login(UPlayer* NewPlayer, ENetRole InRemoteRole, const FString& Portal,
+	const FString& Options, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage)
+{
+	if (bSeparateExhibitionServer)
+	{
+		const bool bLocalSeat = UGameplayStatics::HasOption(Options, TEXT("SWLocalSeat"));
+		const bool bRemoteSeat = UGameplayStatics::HasOption(Options, TEXT("SWRemoteSeat"));
+		UNetConnection* Peer = Cast<UNetConnection>(NewPlayer);
+		// Validate the connection itself. A URL option alone must never grant operator rights.
+		if (!Peer || bLocalSeat == bRemoteSeat || (bLocalSeat && Peer->LowLevelGetRemoteAddress(false) != TEXT("127.0.0.1")))
+		{
+			ErrorMessage = TEXT("InvalidExhibitionSeat");
+			return nullptr;
+		}
+		for (const auto& Pair : PlayerIndices)
+		{
+			if (Pair.Value == (bLocalSeat ? 0 : 1))
+			{
+				ErrorMessage = TEXT("ExhibitionSeatOccupied");
+				return nullptr;
+			}
+		}
+	}
+	return Super::Login(NewPlayer, InRemoteRole, Portal, Options, UniqueId, ErrorMessage);
+}
+
 FString AMultiGameMode::InitNewPlayer(
     APlayerController* NewPlayerController,
     const FUniqueNetIdRepl& UniqueId,
@@ -297,7 +366,8 @@ FString AMultiGameMode::InitNewPlayer(
         ? (bIsHost ? FString(TEXT("H")) : FString(TEXT("G:")) + ParsedName)
         : (ParsedName.IsEmpty() ? FString() : FString(TEXT("M:")) + ParsedName);
 
-    if (!AssignRoleToPlayer(NewPlayerController, bIsHost, PlayerKey))
+    const bool bOperator = bSeparateExhibitionServer && UGameplayStatics::HasOption(Options, TEXT("SWLocalSeat"));
+    if (!AssignRoleToPlayer(NewPlayerController, bIsHost || bOperator, PlayerKey))
     {
         return TEXT("ServerIsFull");
     }
@@ -311,6 +381,8 @@ FString AMultiGameMode::InitNewPlayer(
     );
 
     const int32 AssignedPlayerIndex = GetPlayerIndex(NewPlayerController);
+    // Keep per-client reconnect keys separate from the exhibition's public slot labels.
+    if (bExhibitionSession) ParsedName = AssignedPlayerIndex == 0 ? TEXT("Host") : TEXT("Guest");
     const FString InitError = Super::InitNewPlayer(NewPlayerController, UniqueId, Options, Portal);
     if (InitError.IsEmpty())
     {
@@ -458,7 +530,16 @@ void AMultiGameMode::PreLogin(
     }
 
 	bool bIsHost = false;
-	if (IsHostedRoom())
+	if (bSeparateExhibitionServer)
+	{
+		bIsHost = UGameplayStatics::HasOption(Options, TEXT("SWLocalSeat"));
+		if (bIsHost == UGameplayStatics::HasOption(Options, TEXT("SWRemoteSeat")) || (bIsHost && Address != TEXT("127.0.0.1")))
+		{
+			ErrorMessage = TEXT("InvalidExhibitionSeat");
+			return;
+		}
+	}
+	else if (IsHostedRoom())
 	{
 		USWRoomProgressSubsystem* Room = GetGameInstance()->GetSubsystem<USWRoomProgressSubsystem>();
 		FString ValidatedName;
@@ -930,6 +1011,28 @@ int32 AMultiGameMode::GetPlayerIndex(AController* Controller) const
 	return INDEX_NONE;
 }
 
+void AMultiGameMode::NotifyExhibitionClear()
+{
+	if (!bExhibitionSession || !HasAuthority() || bLevelRestartRequested
+		|| SessionLifePhase != ESWSessionLifePhase::Playing || ExhibitionResult != ESWExhibitionResult::None) return;
+	ExhibitionResult = ESWExhibitionResult::Cleared;
+	PublishLifePhase();
+}
+
+bool AMultiGameMode::RestartExhibition(APlayerController* Requester)
+{
+	if (!bExhibitionSession || !HasAuthority() || bLevelRestartRequested
+		|| !IsValid(Requester) || GetPlayerIndex(Requester) != 0
+		|| (!bSeparateExhibitionServer && (GetNetMode() != NM_ListenServer || !Requester->IsLocalController()))
+		|| ExhibitionResult == ESWExhibitionResult::Cleared) return false;
+
+	// Relative travel returns both clients to the same server.
+	bLevelRestartRequested = true;
+	if (GetWorld()->ServerTravel(TEXT("?Restart"), false)) return true;
+	bLevelRestartRequested = false;
+	return false;
+}
+
 void AMultiGameMode::PublishLifePhase()
 {
  if (RoomReadyState) { RoomReadyState->SessionLifePhase = SessionLifePhase; RoomReadyState->ForceNetUpdate(); }
@@ -938,6 +1041,8 @@ void AMultiGameMode::PublishLifePhase()
   {
    FSWDeathFlowState& State = DeathFlowStates.FindOrAdd(Pair.Key);
    State.RestoreGeneration = RoomReadyState ? RoomReadyState->RestoreGeneration : 0;
+   State.bExhibitionOperator = bExhibitionSession && Pair.Value == 0;
+   State.ExhibitionResult = ExhibitionResult;
    State.bHostMayRetry = IsHostController(Pair.Key) && SessionLifePhase == ESWSessionLifePhase::GameOver;
    Flow->SetDeathFlowState(State);
   }
@@ -955,7 +1060,7 @@ bool AMultiGameMode::RegisterPlayerRespawnShip(AActor* Ship)
 }
 bool AMultiGameMode::CanMutateGameplay(AController* Controller) const
 {
- return Controller && SessionLifePhase != ESWSessionLifePhase::GameOver && SessionLifePhase != ESWSessionLifePhase::ReturningAfterGameOver
+ return Controller && ExhibitionResult == ESWExhibitionResult::None && SessionLifePhase != ESWSessionLifePhase::GameOver && SessionLifePhase != ESWSessionLifePhase::ReturningAfterGameOver
   && !FinishedDeadPlayers.Contains(Controller) && !IndividualRespawnInProgress.Contains(Controller)
   && (!IsHostedRoom() || (RoomReadyState && RoomReadyState->bWorldReady));
 }
@@ -984,7 +1089,7 @@ void AMultiGameMode::SetGameOverRetryTransitionPending(bool bPending)
 }
 void AMultiGameMode::NotifyPlayerShipSinking(AActor* Ship)
 {
- if (!HasAuthority() || Ship != PlayerRespawnShip.Get() || SessionLifePhase != ESWSessionLifePhase::Playing || bLevelRestartRequested) return;
+ if (!HasAuthority() || ExhibitionResult != ESWExhibitionResult::None || Ship != PlayerRespawnShip.Get() || SessionLifePhase != ESWSessionLifePhase::Playing || bLevelRestartRequested) return;
  SessionLifePhase = ESWSessionLifePhase::ShipSinking;
  for (auto& Pair : RespawnTimers) GetWorldTimerManager().ClearTimer(Pair.Value);
  RespawnTimers.Reset();
@@ -998,6 +1103,7 @@ void AMultiGameMode::NotifyPlayerShipRemovedBySinking(AActor* Ship)
  if (!HasAuthority() || !Ship || Ship != PlayerRespawnShip.Get(true) || Ship->GetWorld() != GetWorld()
   || bLevelRestartRequested || GetWorld()->bIsTearingDown || SessionLifePhase != ESWSessionLifePhase::ShipSinking) return;
  SessionLifePhase = ESWSessionLifePhase::GameOver;
+ if (bExhibitionSession) ExhibitionResult = ESWExhibitionResult::Defeated;
  for (const auto& Pair : PlayerIndices)
   if (ISWRespawnControllerInterface* Flow = Cast<ISWRespawnControllerInterface>(Pair.Key.Get())) Flow->FreezeLifeProgressForGameOver();
  PublishLifePhase();
@@ -1163,7 +1269,7 @@ int32 AMultiGameMode::FindAvailablePlayerIndex()
         return INDEX_NONE;
     }
 
-    for (int32 CandidateIndex = IsHostedRoom() ? 1 : 0; CandidateIndex < MaxPlayerCount; ++CandidateIndex)
+    for (int32 CandidateIndex = (IsHostedRoom() || bSeparateExhibitionServer) ? 1 : 0; CandidateIndex < MaxPlayerCount; ++CandidateIndex)
     {
         bool bAlreadyUsed = false;
         for (const TPair<TObjectPtr<AController>, int32>& Pair : PlayerIndices)
@@ -1223,7 +1329,7 @@ bool AMultiGameMode::AssignRoleToPlayer(AController* Controller, bool bIsHost, c
 
 	PlayerRoles.Add(Controller, AssignedRole);
 	PlayerIndices.Add(Controller, PlayerIndex);
-	if (bIsHost) HostControllers.Add(Controller);
+	if (bIsHost && !bSeparateExhibitionServer) HostControllers.Add(Controller);
 	// Offline restarts must never capture or consume the previous pawn's reconnect progress.
 	if (!PlayerKey.IsEmpty() && !USWSinglePlayerSubsystem::GetActive(GetWorld()))
 		PlayerReconnectKeys.Add(Controller, PlayerKey);

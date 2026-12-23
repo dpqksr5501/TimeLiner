@@ -100,7 +100,10 @@ void UPlayerHUDWidget::RefreshLevelObjective()
 	if (!LevelObjectivePanel || !ObjectiveList || IsDesignTime()) return;
 	UWorld* World = GetWorld();
 	const auto* Run = USWSinglePlayerSubsystem::GetActive(World);
+	const auto* Owner = GetOwningPlayer<ABasePlayerController>();
+	const bool bLAN = Owner && Owner->IsExhibitionPlayer();
 	const bool bEligible = Run ? Run->GetState() == ESWSinglePlayerState::Playing
+		: bLAN ? !Owner->HasPlayMenu()
 		: World && World->WorldType == EWorldType::PIE && World->GetNetMode() != NM_DedicatedServer;
 	if (!bEligible || !CachedPlayer.IsValid() || IsInventoryVisible() || ObjectiveLevel.IsNull()
 		|| UWorld::RemovePIEPrefix(World->GetOutermost()->GetName())

@@ -262,7 +262,7 @@ bool ADeckEnemy::CommitPoolActivation()
 	if (!HasAuthority() || !bPoolActivationPrepared || bPoolActive || !Host || !Host->CanDeployDeckEnemies()) return false;
 	bPoolActivationPrepared = false;
 	bPoolActive = true;
-	if (GetNetMode() == NM_Standalone)
+	if (GetNetMode() == NM_Standalone || GetNetMode() == NM_ListenServer)
 	{
 		GetWorld()->GetSubsystem<USWSinglePlayerObjectiveSubsystem>()->RegisterEnemy(this);
 	}

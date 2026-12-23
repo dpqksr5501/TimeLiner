@@ -1,5 +1,6 @@
 ﻿#include "Network/Lobby/SWConnectionLobbyWidget.h"
 #include "Components/Button.h"
+#include "TimerManager.h"
 #include "Components/SizeBox.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
@@ -88,21 +89,64 @@ void USWConnectionLobbyWidget::NativeConstruct()
 			}
 		}
 	});
-	if (USWRoomSubsystem* Room = GetRoom()) Room->OnRoomChanged.AddUniqueDynamic(this, &ThisClass::HandleRoomChanged);
+	if (USWRoomSubsystem* Room = GetRoom())
+	{
+		Room->OnRoomChanged.AddUniqueDynamic(this, &ThisClass::HandleRoomChanged);
+		bExhibition = Room->IsExhibition();
+		if (bExhibition && Room->GetRoomState() == ESWRoomState::Idle)
+		{
+			// Wait until lobby input and the local controller are installed.
+			GetWorld()->GetTimerManager().SetTimer(ExhibitionTimer, this, &ThisClass::StartExhibition, 0.25f, false);
+		}
+		else if (Room->GetRoomState() == ESWRoomState::Failed && Room->ShouldRetryExhibition())
+		{
+			GetWorld()->GetTimerManager().SetTimer(ExhibitionTimer, this, &ThisClass::StartExhibition, 3.f, false);
+		}
+	}
 	Refresh();
 }
 
 void USWConnectionLobbyWidget::NativeDestruct()
 {
 	if (USWRoomSubsystem* Room = GetRoom()) Room->OnRoomChanged.RemoveDynamic(this, &ThisClass::HandleRoomChanged);
+	if (GetWorld()) GetWorld()->GetTimerManager().ClearTimer(ExhibitionTimer);
 	Super::NativeDestruct();
 }
 
-void USWConnectionLobbyWidget::HandleRoomChanged(ESWRoomState State, FText Message) { Refresh(); }
+void USWConnectionLobbyWidget::StartExhibition()
+{
+	if (!bExhibition) return;
+	GetWorld()->GetTimerManager().ClearTimer(ExhibitionTimer);
+	if (USWRoomSubsystem* Room = GetRoom()) Room->StartExhibition();
+}
+
+void USWConnectionLobbyWidget::HandleRoomChanged(ESWRoomState State, FText Message)
+{
+	Refresh();
+	if (bExhibition && State == ESWRoomState::Failed && GetRoom() && GetRoom()->ShouldRetryExhibition())
+		GetWorld()->GetTimerManager().SetTimer(ExhibitionTimer, this, &ThisClass::StartExhibition, 3.f, false);
+}
 
 void USWConnectionLobbyWidget::Refresh()
 {
 	USWRoomSubsystem* Room = GetRoom();
+	if (bExhibition && Room)
+	{
+		for (UButton* Button : {SinglePlayerButton.Get(), ContinueButton.Get(), JoinButton.Get()})
+			if (Button) Button->SetVisibility(ESlateVisibility::Collapsed);
+		const ESWRoomState State = Room->GetRoomState();
+		const bool bFailed = State == ESWRoomState::Failed;
+		if (CreateButton)
+		{
+			CreateButton->SetIsEnabled(bFailed || State == ESWRoomState::Idle);
+			CreateButton->SetToolTipText(Room->GetRoomMessage());
+			if (UTextBlock* Label = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("CreateButtonLabel"))))
+				Label->SetText(bFailed ? FText::FromString(TEXT("다시 시도")) :
+					State == ESWRoomState::Idle ? FText::FromString(TEXT("전시 시작")) : Room->GetRoomMessage());
+		}
+		if (StatusText) StatusText->SetText(Room->GetRoomMessage());
+		return;
+	}
 	const bool bCanHost = Room && Room->CanHost();
 	const bool bHostForm = Panel == EPanel::Create || Panel == EPanel::Continue;
 	const bool bCanSubmit = Room && (Room->GetRoomState() == ESWRoomState::Idle || Room->GetRoomState() == ESWRoomState::Failed);
@@ -166,6 +210,7 @@ void USWConnectionLobbyWidget::StartSinglePlayer()
 
 void USWConnectionLobbyWidget::OpenCreate()
 {
+	if (bExhibition) { StartExhibition(); return; }
 	if (USWRoomSubsystem* Room = GetRoom(); Room && Room->CanHost()) { Panel = EPanel::Create; Refresh(); }
 }
 void USWConnectionLobbyWidget::OpenContinue()

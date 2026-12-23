@@ -1,4 +1,4 @@
-// Fill out your copyright notice in the Description page of Project Settings.
+﻿// Fill out your copyright notice in the Description page of Project Settings.
 
 #pragma once
 
@@ -57,6 +57,9 @@ class ARTISTICSWCORE_API AMultiGameMode : public AGameModeBase
 #endif
 
 public:
+	bool IsExhibitionSession() const { return bExhibitionSession; }
+	void NotifyExhibitionClear();
+	bool RestartExhibition(APlayerController* Requester);
 	bool RegisterPlayerRespawnShip(AActor* Ship);
 	AActor* GetPlayerRespawnShip() const { return PlayerRespawnShip.Get(); }
 	void NotifyPlayerShipSinking(AActor* Ship);
@@ -93,7 +96,7 @@ public:
 	/** Future defeat-screen hook. Currently followed immediately by a level reload. */
 	UPROPERTY(BlueprintAssignable, Category = "Game Rules|Events")
 	FOnSWGameOverRequested OnGameOverRequested;
-	
+
 public:
     /** 두 플레이어 모두에게 공통으로 스폰할 표준 플레이어 폰 클래스 */
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Classes")
@@ -142,6 +145,8 @@ protected:
     virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
     virtual void StartPlay() override;
 
+    virtual APlayerController* Login(UPlayer* NewPlayer, ENetRole InRemoteRole, const FString& Portal,
+        const FString& Options, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage) override;
     virtual void PreLogin(
         const FString& Options,
         const FString& Address,
@@ -157,7 +162,7 @@ protected:
     ) override;
 
     virtual void HandleStartingNewPlayer_Implementation(APlayerController* NewPlayer) override;
-    
+
     // 플레이어가 월드에 들어올 때 호출
     virtual void PostLogin(APlayerController* NewPlayer) override;
 	virtual void Logout(AController* Exiting) override;
@@ -212,7 +217,7 @@ public:
 	/** One fixed duration for both personal respawn and corpse removal. */
 	static constexpr float IndividualRespawnDelay = 10.0f;
 
-    
+
 protected:
     // ================================
     // Extension Hooks
@@ -244,7 +249,7 @@ protected:
 
     /** PlayerStartTag와 역할명이 일치하는 PlayerStart를 찾는다. */
     APlayerStart* FindPlayerStartByRole(FName RoleName) const;
-    
+
 protected:
     // ================================
     // Runtime
@@ -271,6 +276,9 @@ protected:
     bool bRequiredPlayersJoinedNotified = false;
     bool bAllPlayersReadyNotified = false;
 	bool bLevelRestartRequested = false;
+	bool bExhibitionSession = false;
+	bool bSeparateExhibitionServer = false;
+	ESWExhibitionResult ExhibitionResult = ESWExhibitionResult::None;
 
 	void TryRespawnPlayer(AController* Controller, int32 ExpectedGeneration);
 	UPlayerRespawnPointComponent* FindShipRespawnPoint(int32 PlayerIndex) const;

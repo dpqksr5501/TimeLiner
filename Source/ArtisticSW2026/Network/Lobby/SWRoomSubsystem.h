@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "Subsystems/GameInstanceSubsystem.h"
@@ -28,6 +28,9 @@ public:
 	virtual bool IsTickable() const override { return !IsTemplate(); }
 	virtual TStatId GetStatId() const override;
 	virtual UWorld* GetTickableGameObjectWorld() const override;
+	bool IsExhibition() const { return bExhibition; }
+	bool StartExhibition();
+	bool ShouldRetryExhibition() const { return bExhibition && ExhibitionGuestAttempts > 0 && ExhibitionGuestAttempts < 4; }
 	bool HostLocalTestRoom(const FString& Name);
 	bool JoinLocalTestRoom(const FString& Name, const FString& Address);
 	UFUNCTION(BlueprintCallable) bool CreateRoom(const FString& DisplayName, const FString& OptionalPublicIPv4);
@@ -67,6 +70,9 @@ private:
 	FGuid SavedRoomId;
 	FGuid HostKey;
 	bool bLocalCommandHost = false;
+	bool bExhibition = false;
+	int32 ExhibitionGuestAttempts = 0;
+	bool bStartingListenServer = false;
 	bool bContinuingRoom = false;
 	bool bUsingBackup = false;
 	FProcHandle ServerHandle;

@@ -1,6 +1,7 @@
 ﻿#include "SinglePlayer/SWSinglePlayerObjectiveSubsystem.h"
 #include "SinglePlayer/SWSinglePlayerSubsystem.h"
 #include "BaseEnemy.h"
+#include "MultiGameMode.h"
 #include "Components/BaseHealthComponent.h"
 #include "DeckAI/DeckRangedEnemy.h"
 #include "EngineUtils.h"
@@ -8,10 +9,19 @@
 #include "TimerManager.h"
 #include "WaveSystem/Manager/WaveSpawnManager.h"
 
+namespace
+{
+AMultiGameMode* GetExhibitionMode(UWorld* World)
+{
+	auto* Mode = World ? World->GetAuthGameMode<AMultiGameMode>() : nullptr;
+	return Mode && Mode->IsExhibitionSession() ? Mode : nullptr;
+}
+}
+
 void USWSinglePlayerObjectiveSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 {
 	Super::OnWorldBeginPlay(InWorld);
-	if (!USWSinglePlayerSubsystem::GetActive(&InWorld)) return;
+	if (!USWSinglePlayerSubsystem::GetActive(&InWorld) && !GetExhibitionMode(&InWorld)) return;
 	bWaitingForSpawns = GetDefault<USWSinglePlayerSettings>()->bWaitForFinalSpawn;
 	if (AWaveGameMode* Mode = InWorld.GetAuthGameMode<AWaveGameMode>())
 	{
@@ -22,7 +32,7 @@ void USWSinglePlayerObjectiveSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 
 void USWSinglePlayerObjectiveSubsystem::RegisterEnemy(ABaseEnemy* Enemy)
 {
-	if (!USWSinglePlayerSubsystem::GetActive(GetWorld()) || !IsValid(Enemy)) return;
+	if (!IsValid(Enemy) || (!USWSinglePlayerSubsystem::GetActive(GetWorld()) && !GetExhibitionMode(GetWorld()))) return;
 	if (const auto* Deck = Cast<ADeckEnemy>(Enemy); Deck && !Deck->IsPoolActive()) return;
 
 	GetWorld()->GetTimerManager().ClearTimer(ClearTimer);
@@ -75,7 +85,8 @@ void USWSinglePlayerObjectiveSubsystem::CheckForClear()
 void USWSinglePlayerObjectiveSubsystem::ConfirmClear()
 {
 	auto* Run = USWSinglePlayerSubsystem::GetActive(GetWorld());
-	if (!Run || Run->GetState() != ESWSinglePlayerState::Playing || !CanClear()) return;
+	auto* Exhibition = GetExhibitionMode(GetWorld());
+	if (!CanClear() || (!Exhibition && (!Run || Run->GetState() != ESWSinglePlayerState::Playing))) return;
 	for (const auto& Health : DeathsInProgress)
 	{
 		if (Health.IsValid() && Health->GetDeathState() == EBaseDeathState::DeathStarted)
@@ -85,5 +96,6 @@ void USWSinglePlayerObjectiveSubsystem::ConfirmClear()
 		}
 	}
 	bClearSent = true;
-	Run->OnClearRequested.Broadcast();
+	if (Exhibition) Exhibition->NotifyExhibitionClear();
+	else Run->OnClearRequested.Broadcast();
 }

@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include "CoreMinimal.h"
 #include "SWRespawnFlowTypes.generated.h"
 class APlayerState;
@@ -6,6 +6,8 @@ UENUM()
 enum class ESWSessionLifePhase : uint8 { Playing, ShipSinking, GameOver, ReturningAfterGameOver };
 UENUM()
 enum class ESWPersonalLifePhase : uint8 { Alive, WaitingForRespawn };
+UENUM()
+enum class ESWExhibitionResult : uint8 { None, Cleared, Defeated };
 USTRUCT()
 struct ARTISTICSWCORE_API FSWDeathFlowState
 {
@@ -17,6 +19,8 @@ struct ARTISTICSWCORE_API FSWDeathFlowState
  UPROPERTY() int32 ObservationGeneration = 0;
  UPROPERTY() TObjectPtr<APlayerState> SpectatedPlayerState = nullptr;
  UPROPERTY() bool bHostMayRetry = false;
+ UPROPERTY() bool bExhibitionOperator = false;
+ UPROPERTY() ESWExhibitionResult ExhibitionResult = ESWExhibitionResult::None;
 };
 USTRUCT()
 struct ARTISTICSWCORE_API FSWObservedCameraFrame

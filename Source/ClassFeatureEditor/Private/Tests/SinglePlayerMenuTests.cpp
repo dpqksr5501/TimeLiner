@@ -50,6 +50,23 @@ bool FSinglePlayerMenuTest::RunTest(const FString& Parameters)
 		CheckAction(TEXT("ResumeButton"), TEXT("Resume"), bPause);
 		CheckAction(TEXT("RestartButton"), TEXT("Restart"), !bClear);
 		CheckAction(TEXT("QuitButton"), TEXT("Quit"), true);
+
+		// UWidget::IsVisible reads Slate and always returns false before TakeWidget().
+		const TSharedRef<SWidget> SlateMenu = Menu->TakeWidget();
+		Menu->ConfigureExhibition(true);
+		if (bPause)
+		{
+			TestTrue(TEXT("LAN menu explains that play continues"), Message->IsVisible());
+			TestTrue(TEXT("Pause menu has a resume action"), Menu->IsPauseMenu());
+		}
+		if (auto* Restart = Cast<UButton>(Menu->GetWidgetFromName(TEXT("RestartButton"))))
+		{
+			TestTrue(TEXT("Host can restart"), Restart->GetIsEnabled() && Restart->IsVisible());
+			Menu->ConfigureExhibition(false);
+			TestFalse(TEXT("Guest cannot restart"), Restart->GetIsEnabled());
+			TestEqual(TEXT("Guest restart hidden"), Restart->GetVisibility(), ESlateVisibility::Collapsed);
+			if (!bPause) TestTrue(TEXT("Guest defeat explains restart"), Message->IsVisible());
+		}
 	}
 	TestEqual(TEXT("Independent menu Blueprints"), Classes.Num(), 3);
 	return true;
