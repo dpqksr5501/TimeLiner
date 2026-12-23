@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
@@ -127,6 +127,12 @@ protected:
 	void OnRep_SkillStates();
 
 private:
+	/** Temporary server policy, separate from saved skill progression. */
+	UPROPERTY(Transient, ReplicatedUsing = OnRep_SkillStates)
+	bool bDebugAllSkills = false;
+
+	bool HasFreeSkillAccess() const;
+
 	UFUNCTION()
 	void HandleStoryChanged();
 

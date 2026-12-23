@@ -1,4 +1,4 @@
-#if WITH_DEV_AUTOMATION_TESTS
+﻿#if WITH_DEV_AUTOMATION_TESTS
 
 #include "Misc/AutomationTest.h"
 
@@ -6,14 +6,18 @@
 #include "BasePlayer.h"
 #include "BasePlayerState.h"
 #include "BaseAttributeSet.h"
+#include "Cannon.h"
 #include "Crafting/CraftingAccessComponent.h"
 #include "Crafting/CraftingComponent.h"
+#include "Development/SWDevelopmentSettings.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "BasePlayerController.h"
 #include "Inventory/InventoryComponent.h"
 #include "Item/ItemData.h"
 #include "Item/ItemSubsystem.h"
+#include "PlayerLifeTestWorld.h"
+#include "Ship.h"
 #include "Skills/PlayerSkillComponent.h"
 #include "Engine/GameInstance.h"
 #include "StoryFacadeSubsystem.h"
@@ -288,6 +292,80 @@ bool FPlayerSkillCraftingUnlockTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Finished item powers one skill use"), Player->TryConsumeSkillUse(GameplayAbility_Skill_GravityVortex));
 	TestEqual(TEXT("Finished item is consumed"), Skills->GetSkillUseCount(GameplayAbility_Skill_GravityVortex), 0);
 	CleanupWorld();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayerSkillDebugStartupTest,
+	"ArtisticSW.PlayerSkill.DebugStartup", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FPlayerSkillDebugStartupTest::RunTest(const FString& Parameters)
+{
+	for (bool bEnabled : { false, true })
+	{
+		TGuardValue<bool> Guard(GetMutableDefault<USWDevelopmentSettings>()->bStartWithAllSkills, bEnabled);
+		PlayerLifeTests::FWorld Fixture;
+		const auto Life = Fixture.SpawnLife();
+		if (!TestNotNull(TEXT("Player state"), Life.State) || !TestNotNull(TEXT("Player"), Life.Player)) return false;
+		Life.State->DispatchBeginPlay();
+		UPlayerSkillComponent* Skills = Life.State->GetPlayerSkillComponent();
+		if (!TestTrue(TEXT("Skill component began play"), Skills && Skills->HasBegunPlay())) return false;
+		const FGameplayTag Tags[] = { GameplayAbility_Skill_GravityVortex, GameplayAbility_Skill_AreaSlow,
+			GameplayAbility_Skill_WaterBomb, GameplayAbility_Skill_Bombardment };
+		for (const FGameplayTag& Tag : Tags)
+		{
+			TestEqual(*FString::Printf(TEXT("%s access without charges"), *Tag.ToString()), Skills->CanUseSkill(Tag), bEnabled);
+			TestEqual(TEXT("Execution follows startup policy"), Life.Player->TryConsumeSkillUse(Tag), bEnabled);
+			TestFalse(TEXT("Debug use never unlocks progression"), Skills->IsSkillUnlocked(Tag));
+			TestFalse(TEXT("Debug use never grants crafting eligibility"), Skills->IsSkillUnlockConditionMet(Tag));
+		}
+		TestFalse(TEXT("Unknown skill cannot be used"), Skills->TryConsumeSkillUse(FGameplayTag()));
+
+		ACannon* Cannon = Fixture.World->SpawnActor<ACannon>();
+		if (!TestNotNull(TEXT("Cannon"), Cannon)) return false;
+		Cannon->Board(Life.Player);
+		Cannon->SetPlayerState(Life.State);
+		Life.Player->GetAbilitySystemComponent()->TryActivateAbilitiesByTag(FGameplayTagContainer(GameplayAbility_Skill_WaterBomb));
+		TestEqual(TEXT("Water bomb mode without charges"), Cannon->IsWaterBombMode(), bEnabled);
+		if (bEnabled) TestTrue(TEXT("Free water bomb fires"), Cannon->FireCannon());
+
+		const auto Helm = Fixture.SpawnLife();
+		AShip* Ship = Fixture.World->SpawnActor<AShip>();
+		if (!TestNotNull(TEXT("Ship"), Ship) || !Helm.State || !Helm.Player) return false;
+		Helm.State->DispatchBeginPlay();
+		AddExpectedMessagePlain(FString::Printf(TEXT("No walkable ShipDeck found below HelmSeatPoint on %s;"), *Ship->GetName()),
+			ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+		Ship->Board(Helm.Player);
+		Ship->SetPlayerState(Helm.State);
+		Helm.Player->GetAbilitySystemComponent()->TryActivateAbilitiesByTag(FGameplayTagContainer(GameplayAbility_Skill_Bombardment));
+		TestEqual(TEXT("Bombardment targeting without charges"), Ship->IsBombardmentTargeting(), bEnabled);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayerStartingInventoryTest,
+	"ArtisticSW.Inventory.StartingWeapons", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FPlayerStartingInventoryTest::RunTest(const FString& Parameters)
+{
+	PlayerLifeTests::FWorld TestWorld;
+	ABasePlayer* Fresh = TestWorld.SpawnPlayer();
+	ABasePlayer* Restored = TestWorld.SpawnPlayer();
+	if (!TestNotNull(TEXT("Fresh player"), Fresh) || !TestNotNull(TEXT("Restored player"), Restored)) return false;
+
+	Fresh->FinalizeStartingInventory(true);
+	const UInventoryComponent* Items = Fresh->GetInventoryComponent();
+	TestEqual(TEXT("Fresh sword"), Items->GetItemCount(Item_Id_Weapon_Sword_SwordA2), 1);
+	TestEqual(TEXT("Fresh bow"), Items->GetItemCount(Item_Id_Weapon_Bow_ShortBow1), 1);
+	TestEqual(TEXT("No old sword"), Items->GetItemCount(Item_Id_Weapon_Sword_SwordA1), 0);
+	TestEqual(TEXT("Repair planks preserved"), Items->GetItemCount(Item_Id_Material_ShipMaterials_WoodenPlank), 5);
+
+	UInventoryComponent* Saved = Restored->GetInventoryComponent();
+	Saved->AddItem(Item_Id_Weapon_Sword_SwordA1, 1);
+	Restored->FinalizeStartingInventory(false);
+	Restored->FinalizeStartingInventory(true);
+	TestEqual(TEXT("Restored sword preserved"), Saved->GetItemCount(Item_Id_Weapon_Sword_SwordA1), 1);
+	TestEqual(TEXT("No replacement on restore"), Saved->GetItemCount(Item_Id_Weapon_Sword_SwordA2), 0);
+	TestEqual(TEXT("No extra bow on restore"), Saved->GetItemCount(Item_Id_Weapon_Bow_ShortBow1), 0);
 	return true;
 }
 

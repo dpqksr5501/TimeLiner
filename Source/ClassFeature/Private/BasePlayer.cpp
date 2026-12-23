@@ -232,12 +232,6 @@ void ABasePlayer::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
 bool ABasePlayer::CanUseSkill(const FGameplayTag& SkillTag) const
 {
 	if (!CanMutateLifeGameplay()) return false;
-	if (SWDevelopmentOptions::IsEnabled(this, SWDevelopmentOptions::SkillFree))
-	{
-		return GetPlayerSkillComponent()
-			&& GetPlayerSkillComponent()->FindSkillDefinition(SkillTag) != nullptr;
-	}
-
 	const UPlayerSkillComponent* SkillComponent = GetPlayerSkillComponent();
 	return SkillComponent && SkillComponent->CanUseSkillWithInventory(SkillTag, InventoryComponent);
 }
@@ -246,11 +240,6 @@ bool ABasePlayer::TryConsumeSkillUse(const FGameplayTag& SkillTag)
 {
 	if (!CanMutateLifeGameplay()) return false;
 	UPlayerSkillComponent* SkillComponent = GetPlayerSkillComponent();
-	if (SWDevelopmentOptions::IsEnabled(this, SWDevelopmentOptions::SkillFree))
-	{
-		return HasAuthority() && SkillComponent && SkillComponent->FindSkillDefinition(SkillTag) != nullptr;
-	}
-
 	return HasAuthority()
 		&& SkillComponent
 		&& SkillComponent->TryConsumeSkillUseWithInventory(SkillTag, InventoryComponent);

@@ -1,5 +1,6 @@
-#include "Skills/PlayerSkillComponent.h"
+﻿#include "Skills/PlayerSkillComponent.h"
 #include "Development/SWDevelopmentOptions.h"
+#include "Development/SWDevelopmentSettings.h"
 
 #include "BaseGameplayTags.h"
 #include "BasePlayer.h"
@@ -61,6 +62,9 @@ void UPlayerSkillComponent::BeginPlay()
 
 	if (GetOwner() && GetOwner()->HasAuthority())
 	{
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+		bDebugAllSkills = GetDefault<USWDevelopmentSettings>()->bStartWithAllSkills;
+#endif
 		InitializeSkillStates();
 	}
 	if (UGameInstance* GameInstance = GetWorld() ? GetWorld()->GetGameInstance() : nullptr)
@@ -85,6 +89,16 @@ void UPlayerSkillComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(UPlayerSkillComponent, SkillStates);
+	DOREPLIFETIME(UPlayerSkillComponent, bDebugAllSkills);
+}
+
+bool UPlayerSkillComponent::HasFreeSkillAccess() const
+{
+	// An explicit DevTest session takes precedence over the startup setting.
+	const int32 Mask = SWDevelopmentOptions::GetMask(this);
+	return (Mask & SWDevelopmentOptions::Session) != 0
+		? (Mask & SWDevelopmentOptions::SkillFree) != 0
+		: bDebugAllSkills;
 }
 
 bool UPlayerSkillComponent::IsSkillUnlocked(FGameplayTag SkillTag) const
@@ -160,7 +174,7 @@ bool UPlayerSkillComponent::CanUseSkillWithInventory(
 	const UInventoryComponent* Inventory) const
 {
 	const FPlayerSkillDefinition* Definition = FindSkillDefinition(SkillTag);
- if (SWDevelopmentOptions::IsEnabled(this, SWDevelopmentOptions::SkillFree)) return Definition != nullptr;
+	if (HasFreeSkillAccess()) return Definition != nullptr;
 	return Definition
 		&& Inventory
 		&& IsSkillUnlockedWithInventory(SkillTag, Inventory)
@@ -171,8 +185,8 @@ bool UPlayerSkillComponent::TryConsumeSkillUseWithInventory(
 	FGameplayTag SkillTag,
 	UInventoryComponent* Inventory)
 {
- if (SWDevelopmentOptions::IsEnabled(this, SWDevelopmentOptions::SkillFree))
-  return GetOwner() && GetOwner()->HasAuthority() && FindSkillDefinition(SkillTag);
+	if (HasFreeSkillAccess())
+		return GetOwner() && GetOwner()->HasAuthority() && FindSkillDefinition(SkillTag);
 	if (!GetOwner()
 		|| !GetOwner()->HasAuthority()
 		|| !IsSkillUnlockedWithInventory(SkillTag, Inventory))

@@ -1,11 +1,11 @@
-#pragma once
+﻿#pragma once
 
 #include "CoreMinimal.h"
 #include "Engine/DeveloperSettings.h"
 #include "GameplayTagContainer.h"
 #include "SWDevelopmentSettings.generated.h"
 
-/** One item type and its desired inventory count when starting an editor test. */
+/** One item type and its desired count in a fresh inventory. */
 USTRUCT(BlueprintType)
 struct FStartingInventoryItemForTest
 {
@@ -21,13 +21,17 @@ struct FStartingInventoryItemForTest
 };
 
 
-/** Editor start inventory, separated from every player Blueprint. Runtime cheats use SW.DevTest commands. */
+/** Shared startup settings for the editor and packaged games. */
 UCLASS(Config=Game, DefaultConfig, meta=(DisplayName="SW Development Tests"))
 class CLASSFEATURE_API USWDevelopmentSettings : public UDeveloperSettings
 {
  GENERATED_BODY()
 public:
  virtual FName GetCategoryName() const override { return TEXT("Game"); }
+ /** Allow all player skills without unlocks or charges. Ignored in Shipping and Test. */
+ UPROPERTY(Config, EditAnywhere, Category="Debug Skills")
+ bool bStartWithAllSkills = false;
+
  /** Applies on authority to fresh inventories in editor and packaged games. Restored inventories are preserved. */
  UPROPERTY(Config, EditAnywhere, Category="Starting Inventory")
  bool bGiveStartingItems = false;
